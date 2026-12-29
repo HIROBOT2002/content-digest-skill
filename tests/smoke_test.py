@@ -63,6 +63,21 @@ def frontmatter_value(fm, key):
     return match.group(1).strip() if match else ""
 
 
+def repo_name_from_git():
+    """origin 远程的仓库名：直接 git clone 后检出目录可以叫仓库名，安装目录则必须是技能名。"""
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(ROOT), "remote", "get-url", "origin"],
+            capture_output=True, text=True, timeout=15,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    url = (proc.stdout or "").strip().rstrip("/")
+    if url.endswith(".git"):
+        url = url[:-4]
+    return url.split("/")[-1] if url else ""
+
+
 def test_structure():
     skill_md = ROOT / "SKILL.md"
     if not check("SKILL.md 存在", skill_md.is_file()):
@@ -74,12 +89,14 @@ def test_structure():
     description = frontmatter_value(fm, "description")
 
     check("frontmatter 可解析且包含 name/description", bool(match and name and description))
+    repo_name = repo_name_from_git()
+    dir_ok = ROOT.name == name or (bool(repo_name) and ROOT.name == repo_name)
     check(
-        "name 符合规范且与目录名一致",
+        "name 符合规范且与目录名一致（仓库检出目录允许为仓库名）",
         bool(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name))
         and len(name) <= 64
-        and name == ROOT.name,
-        "name={0} dir={1}".format(name, ROOT.name),
+        and dir_ok,
+        "name={0} dir={1} repo={2}".format(name, ROOT.name, repo_name or "-"),
     )
     check(
         "description 长度在 1..1024 字符内",

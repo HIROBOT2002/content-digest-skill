@@ -7,7 +7,7 @@
 
 **vidbrief**（video + brief）是 `video-summarizer` 的增强可移植修改版，作为独立项目维护：在保留原流程的基础上，去除了对特定 agent、运行环境或私有配置的绑定——不依赖专属路径占位符、不包含硬编码的路径或虚拟环境、不内置镜像地址，只依赖通用的 Python 工具链与 `yt-dlp` / `ffmpeg`。把整个 `vidbrief/` 目录放进目标 agent 的技能目录即可使用。
 
-- GitHub 仓库：<https://github.com/HIROBOT2002/vidbrief>
+- GitHub 仓库：[`video-brief-skill`](https://github.com/HIROBOT2002/video-brief-skill)（技能名仍为 `vidbrief`）
 - 许可：[MIT](LICENSE)
 
 ## 能力
@@ -20,11 +20,15 @@
 
 ## 安装
 
-本仓库遵循 [Agent Skills 规范](https://agentskills.io/specification)：仓库根目录就是技能目录，`SKILL.md` 的 `name: vidbrief` 与目录名一致，`scripts/`、`references/` 使用相对路径引用。安装就是把 `vidbrief/` 放进目标 agent 的技能目录：
+本仓库遵循 [Agent Skills 规范](https://agentskills.io/specification)：仓库根目录就是技能目录，`SKILL.md` 的 `name: vidbrief` 与安装目录名一致，`scripts/`、`references/` 使用相对路径引用。仓库名是 `video-brief-skill`，技能名和安装目录名是 `vidbrief`，克隆/解压时请把目标目录命名为 `vidbrief`：
 
 ```bash
 # 方式 1：git clone（推荐，便于 git pull --ff-only 更新）
-git clone https://github.com/HIROBOT2002/vidbrief.git ~/.workbuddy/skills/vidbrief
+# 注意目标目录写 vidbrief，与 SKILL.md 的 name 保持一致
+git clone https://github.com/HIROBOT2002/video-brief-skill.git ~/.workbuddy/skills/vidbrief
+
+# 若直接 clone 未指定目录，得到的是 video-brief-skill/，移入技能目录并改名为 vidbrief 即可：
+#   mv video-brief-skill ~/.workbuddy/skills/vidbrief
 
 # 其他 agent 的技能目录示例（按目标 agent 的约定替换路径）：
 #   Claude Code 用户级：~/.claude/skills/vidbrief
@@ -123,7 +127,7 @@ python scripts/extract_frames.py --input "<视频文件>" \
 ## 目录结构
 
 ```
-vidbrief/                        # 仓库根目录 = 技能目录
+vidbrief/                        # 仓库 video-brief-skill 根目录 = 技能目录（安装目录名须为 vidbrief）
 ├── SKILL.md                     # 技能定义与工作流（frontmatter name: vidbrief）
 ├── README.md
 ├── LICENSE                      # MIT
@@ -147,7 +151,7 @@ vidbrief/                        # 仓库根目录 = 技能目录
 
 核心功能与目录结构保持不变，去除了所有与特定 agent、操作系统或私有环境绑定的内容：
 
-- 更名为 `vidbrief`（video + brief），与原版 `video-summarizer` 明显区分：技能名（SKILL.md `name: vidbrief`）、环境变量前缀（`VIDBRIEF_*`）、默认工作目录（`.vidbrief/`、`vidbrief-summaries/`）与项目目录名同步更新。
+- 更名为 `vidbrief`（video + brief），与原版 `video-summarizer` 明显区分：技能名（SKILL.md `name: vidbrief`）、环境变量前缀（`VIDBRIEF_*`）、默认工作目录（`.vidbrief/`、`vidbrief-summaries/`）与项目目录名同步更新；GitHub 仓库名为 `video-brief-skill`，技能名保持 `vidbrief`。
 - 所有文档与脚本只使用相对技能目录的路径（`scripts/...`、`references/...`），不依赖任何特定 agent 的路径占位符。
 - 本地转写入口统一为一个跨平台脚本 `scripts/run_local.py`：解释器按 `VIDBRIEF_PYTHON` → 当前解释器 → `PATH` 上的 `python3`/`python` 自动探测，并自动补 `--local`；不含平台专属脚本或固定虚拟环境路径。
 - `ffmpeg` / `ffprobe` 的位置只由 `PATH` 或环境变量 `VIDBRIEF_FFMPEG_DIR` 决定，不内置任何系统的默认安装目录。
