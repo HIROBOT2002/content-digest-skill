@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vidbrief 冒烟测试：校验仓库结构、脚本可用性与一次离线端到端调用。
+"""video-brief 冒烟测试：校验仓库结构、脚本可用性与一次离线端到端调用。
 
 仅使用标准库，不依赖网络；需要 ffmpeg/ffprobe 的抽帧用例在缺失时自动跳过。
 
@@ -160,7 +160,7 @@ def _write(path, content):
 
 
 def test_extract_subtitles():
-    with tempfile.TemporaryDirectory(prefix="vidbrief_smoke_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="video-brief_smoke_") as tmp:
         tmp = Path(tmp)
         _write(tmp / "demo.info.json", json.dumps({"title": "demo", "duration": 120}))
         long_line1 = "这是一段用于验证字幕解析的中文内容，时间戳应被保留。" * 6
@@ -184,7 +184,7 @@ def test_extract_subtitles():
             "coverage={0} verdict={1}".format(payload.get("coverage"), payload.get("verdict")),
         )
 
-    with tempfile.TemporaryDirectory(prefix="vidbrief_smoke_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="video-brief_smoke_") as tmp:
         tmp = Path(tmp)
         _write(tmp / "short.info.json", json.dumps({"title": "short", "duration": 60}))
         _write(tmp / "short.en.srt", "1\n00:00:00,000 --> 00:00:02,000\nshort\n")
@@ -240,7 +240,7 @@ def test_extract_frames():
     if not ffmpeg or not ffprobe:
         skip("extract_frames 双轨抽帧端到端", "未找到 ffmpeg/ffprobe")
         return
-    with tempfile.TemporaryDirectory(prefix="vidbrief_smoke_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="video-brief_smoke_") as tmp:
         tmp = Path(tmp)
         video = tmp / "sample.mp4"
         make = run([
@@ -280,7 +280,7 @@ def test_extract_frames():
 
 
 def main():
-    print("vidbrief 冒烟测试 @ " + str(ROOT))
+    print("video-brief 冒烟测试 @ " + str(ROOT))
     print("=" * 60)
     for test in (test_structure, test_scripts_compile, test_utils, test_extract_subtitles,
                  test_setup_check, test_cli_help, test_extract_frames):

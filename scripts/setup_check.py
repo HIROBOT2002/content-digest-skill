@@ -56,7 +56,7 @@ def find_local_whisper_python():
         if path and path not in candidates:
             candidates.append(path)
 
-    add(os.environ.get("VIDBRIEF_PYTHON"))
+    add(os.environ.get("VIDEO_BRIEF_PYTHON"))
     add(sys.executable)
     for name in ("python3", "python"):
         add(shutil.which(name))
@@ -71,7 +71,7 @@ def install_hint(key: str) -> str:
     if key == "yt-dlp":
         return "pip install -U yt-dlp  （或用系统包管理器安装）"
     if key in ("ffmpeg", "ffprobe"):
-        return "安装 ffmpeg/ffprobe 并加入 PATH，或设置 VIDBRIEF_FFMPEG_DIR 指向其所在目录"
+        return "安装 ffmpeg/ffprobe 并加入 PATH，或设置 VIDEO_BRIEF_FFMPEG_DIR 指向其所在目录"
     if key == "openai":
         return "pip install openai  （并设置 OPENAI_API_KEY）"
     if key == "faster_whisper":
@@ -96,7 +96,7 @@ def main():
 
     missing_required, degraded, hints = [], [], []
 
-    print("=== vidbrief 依赖检查 ===")
+    print("=== video-brief 依赖检查 ===")
     print("系统: {0} / Python {1}".format(system, platform.python_version()))
     print()
 

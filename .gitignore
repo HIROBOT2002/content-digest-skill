@@ -1,7 +1,7 @@
 # 临时产物与运行输出
 output/
-.vidbrief/
-vidbrief-summaries/
+.video-brief/
+video-brief-summaries/
 __pycache__/
 *.pyc
 assets/cookies/

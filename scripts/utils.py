@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""vidbrief 共用工具函数。"""
+"""video-brief 共用工具函数。"""
 
 import json
 import os
@@ -12,12 +12,12 @@ SUBTITLE_PATTERNS = ("*.srt", "*.vtt", "*.ass", "*.json")
 AUDIO_PATTERNS = ("*.m4a", "*.mp3", "*.wav", "*.webm", "*.opus", "*.ogg", "*.flac")
 VIDEO_PATTERNS = ("*.mp4", "*.mkv", "*.webm", "*.flv", "*.mov", "*.ts", "*.avi")
 
-# ffmpeg 不在 PATH 时，可通过环境变量 VIDBRIEF_FFMPEG_DIR 指定其所在目录
-FFMPEG_DIR_ENV = "VIDBRIEF_FFMPEG_DIR"
+# ffmpeg 不在 PATH 时，可通过环境变量 VIDEO_BRIEF_FFMPEG_DIR 指定其所在目录
+FFMPEG_DIR_ENV = "VIDEO_BRIEF_FFMPEG_DIR"
 
 
 def ensure_ffmpeg_on_path() -> bool:
-    """ffmpeg 不在 PATH 时，尝试 VIDBRIEF_FFMPEG_DIR 指向的目录并临时注入 PATH。"""
+    """ffmpeg 不在 PATH 时，尝试 VIDEO_BRIEF_FFMPEG_DIR 指向的目录并临时注入 PATH。"""
     if shutil.which("ffmpeg"):
         return True
     directory = (os.environ.get(FFMPEG_DIR_ENV) or "").strip()

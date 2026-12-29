@@ -67,7 +67,7 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 | 问题 | 处理 |
 |---|---|
 | 解释器命令名不同 | 有的系统只有 `python3`，有的只有 `python`；以能运行 `setup_check.py` 的为准，文档命令中的 `python` 自行替换 |
-| 缺 ffmpeg | 用系统包管理器安装，或下载静态包后确保 `ffmpeg` / `ffprobe` 在 `PATH`，或设置 `VIDBRIEF_FFMPEG_DIR`；重开终端后 `ffmpeg -version` 验证 |
+| 缺 ffmpeg | 用系统包管理器安装，或下载静态包后确保 `ffmpeg` / `ffprobe` 在 `PATH`，或设置 `VIDEO_BRIEF_FFMPEG_DIR`；重开终端后 `ffmpeg -version` 验证 |
 | 路径含空格 / 中文 | 脚本内部统一 UTF-8；调用时给路径加引号 |
 | 路径过长报错 | 把 `WORK` 放在较浅的目录，如 `<临时目录>/vs/<id>` |
 | 安全软件拦截子进程 | 将 ffmpeg 及所用 Python 解释器加入白名单 |
@@ -92,7 +92,7 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 
 模型首次使用会下载：`tiny`≈75MB、`small`≈480MB、`turbo`≈1.6GB，缓存在 `~/.cache/huggingface`（可用 `HF_HOME` 调整）。
 模型已缓存时脚本自动置 `HF_HUB_OFFLINE=1` 离线加载、跳过联网校验；未缓存才联网下载。需要镜像或代理时由使用方设置 `HF_ENDPOINT` / `HF_HUB_OFFLINE` / `HTTPS_PROXY`，本副本不内置任何镜像地址。
-本地转写用 `scripts/run_local.py` 启动，会自动挑装有 faster-whisper 的解释器（可用 `VIDBRIEF_PYTHON` 指定具体 python）。
+本地转写用 `scripts/run_local.py` 启动，会自动挑装有 faster-whisper 的解释器（可用 `VIDEO_BRIEF_PYTHON` 指定具体 python）。
 
 CPU（int8，约 12 核）速度参考：
 
@@ -114,7 +114,7 @@ CPU（int8，约 12 核）速度参考：
 ### 清理
 
 ```bash
-rm -rf "$WORK"   # 先确认 $WORK 确为 .vidbrief/ 下的临时目录
+rm -rf "$WORK"   # 先确认 $WORK 确为 .video-brief/ 下的临时目录
 ```
 
-`./vidbrief-summaries/` 下的总结文件是交付物，不要清理。
+`./video-brief-summaries/` 下的总结文件是交付物，不要清理。

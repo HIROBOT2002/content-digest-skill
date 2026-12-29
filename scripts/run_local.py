@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """本地转写启动器（跨平台）：自动挑一个装了 faster-whisper 的解释器并调用 transcribe.py。
 
-解释器优先级：环境变量 VIDBRIEF_PYTHON > 当前解释器 > PATH 上的 python3 / python。
+解释器优先级：环境变量 VIDEO_BRIEF_PYTHON > 当前解释器 > PATH 上的 python3 / python。
 固定以本地模式调用（自动补 --local），其余参数原样透传给 transcribe.py。
 """
 
@@ -29,7 +29,7 @@ def _candidate_interpreters():
         if path and path not in candidates:
             candidates.append(path)
 
-    add(os.environ.get("VIDBRIEF_PYTHON"))
+    add(os.environ.get("VIDEO_BRIEF_PYTHON"))
     add(sys.executable)
     for name in ("python3", "python"):
         add(shutil.which(name))
@@ -50,7 +50,7 @@ def main() -> int:
         "success": False,
         "error": "未找到装有 faster-whisper 的 Python 解释器。"
                  "请执行 pip install faster-whisper，或用环境变量 "
-                 "VIDBRIEF_PYTHON 指定解释器路径。",
+                 "VIDEO_BRIEF_PYTHON 指定解释器路径。",
     }
     print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 1

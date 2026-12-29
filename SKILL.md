@@ -1,5 +1,5 @@
 ---
-name: vidbrief
+name: video-brief
 description: 下载并总结 YouTube 和 B站（哔哩哔哩）视频。优先抓取官方/自动字幕提取文本，字幕缺失或覆盖不足时用 Whisper 转写音频，画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析。当用户给出视频链接、要求总结视频、归纳方法、回答"这个视频讲了什么/里面提到哪些步骤"时使用。
 ---
 
@@ -17,11 +17,11 @@ description: 下载并总结 YouTube 和 B站（哔哩哔哩）视频。优先�
 
 - 脚本与参考文档都用相对本 SKILL.md 所在目录的路径：`scripts/<name>.py`、`references/<name>.md`。若目标 agent 要求绝对路径，自行拼接技能安装目录。
 - 解释器：任何可用的 Python 3.9+。下文命令以 `python` 为例，类 Unix 环境若只有 `python3` 请自行替换。
-- 临时工作目录：当前工作目录下的 `.vidbrief/<视频ID>/`，不要写到技能目录里。下文用 `WORK` 代指，例如 `WORK=".vidbrief/BV1xx411c7BF"`。
+- 临时工作目录：当前工作目录下的 `.video-brief/<视频ID>/`，不要写到技能目录里。下文用 `WORK` 代指，例如 `WORK=".video-brief/BV1xx411c7BF"`。
 - 依赖：`yt-dlp` 必需；`ffmpeg`/`ffprobe` 推荐（抽音频、抽帧、字幕转 srt），缺失时按"降级矩阵"处理，不要卡住整个流程；本地转写可选 `faster-whisper`，API 转写可选 `openai` + `OPENAI_API_KEY`。
 - 可选环境变量（全部可留空，模板见 `config.example.env`）：
-  - `VIDBRIEF_PYTHON`：装有 `faster-whisper` 的 Python 解释器路径（不设则自动探测）。
-  - `VIDBRIEF_FFMPEG_DIR`：`ffmpeg`/`ffprobe` 所在目录（不设则要求已在 `PATH`）。
+  - `VIDEO_BRIEF_PYTHON`：装有 `faster-whisper` 的 Python 解释器路径（不设则自动探测）。
+  - `VIDEO_BRIEF_FFMPEG_DIR`：`ffmpeg`/`ffprobe` 所在目录（不设则要求已在 `PATH`）。
   - `HF_ENDPOINT` / `HF_HOME`：HuggingFace 镜像与模型缓存目录（网络受限时由使用方自行设置）。
   - `HTTPS_PROXY` / `HTTP_PROXY`：访问 YouTube 等站点所需的代理。
   - `WHISPER_DISABLE_VAD=1`：强制关闭 VAD（默认开启；VAD 把语音全滤掉，或 onnxruntime 缺失/加载失败时，脚本会自动关闭 VAD 重试）。
@@ -38,7 +38,7 @@ python scripts/setup_check.py
 输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的独立解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。缺项时先告诉用户缺什么、怎么装，再决定是否继续：
 
 - `yt-dlp`：`pip install -U yt-dlp`（或系统包管理器 / 可执行文件）。
-- `ffmpeg` / `ffprobe`：用系统包管理器安装，或下载静态包并把可执行文件目录加入 `PATH`（或设置 `VIDBRIEF_FFMPEG_DIR`）。
+- `ffmpeg` / `ffprobe`：用系统包管理器安装，或下载静态包并把可执行文件目录加入 `PATH`（或设置 `VIDEO_BRIEF_FFMPEG_DIR`）。
 - 本地转写：`pip install faster-whisper`（推荐）；API 转写：`pip install openai` 并设置 `OPENAI_API_KEY`。
 
 只报当前任务真正需要的缺项。只要走字幕路线，缺 `ffmpeg` 不影响完成总结。
@@ -46,12 +46,12 @@ python scripts/setup_check.py
 ### 步骤 2：抓字幕与元信息（默认不下载媒体）
 
 ```bash
-WORK=".vidbrief/<视频ID>"
+WORK=".video-brief/<视频ID>"
 python scripts/download.py --url "VIDEO_URL" --output "$WORK"
 ```
 
 - 这一步只写 `*.info.json` 和字幕文件，几秒完成。
-- 输出 JSON 里的 `video_id` 可直接用于目录命名：`WORK=".vidbrief/<video_id>"`。
+- 输出 JSON 里的 `video_id` 可直接用于目录命名：`WORK=".video-brief/<video_id>"`。
 - B站需要登录才给字幕时追加：`--cookies-from-browser chrome`（也支持 edge/firefox/safari 等浏览器，取决于 yt-dlp）。手动导出的 cookies 用 `--cookies <路径>` 传入。
 - 平台自动选字幕语言：B站取全部（排除弹幕），YouTube 优先 `zh-Hans/zh-Hant/zh/en`；要换语言用 `--sub-langs`。
 - 有 `ffmpeg` 时顺手把字幕转成 `srt`；没有就保留 `vtt`，解析脚本两种都吃。
@@ -83,7 +83,7 @@ python scripts/download.py --url "VIDEO_URL" --output "$WORK" --audio
 python scripts/run_local.py --input-dir "$WORK" --output "$WORK/transcript.txt" --model turbo --timestamps
 ```
 
-`run_local.py` 会自动挑一个装了 `faster-whisper` 的解释器（`VIDBRIEF_PYTHON` 环境变量 > 当前解释器 > `PATH` 上的 `python3`/`python`），并自动补 `--local`。如果报缺依赖且 `setup_check.py` 的 `local_whisper_python` 为空，才需要提示用户 `pip install faster-whisper`，或用 `VIDBRIEF_PYTHON` 指定已有环境。
+`run_local.py` 会自动挑一个装了 `faster-whisper` 的解释器（`VIDEO_BRIEF_PYTHON` 环境变量 > 当前解释器 > `PATH` 上的 `python3`/`python`），并自动补 `--local`。如果报缺依赖且 `setup_check.py` 的 `local_whisper_python` 为空，才需要提示用户 `pip install faster-whisper`，或用 `VIDEO_BRIEF_PYTHON` 指定已有环境。
 
 **API 模式**（需要 `OPENAI_API_KEY` 和 `openai` 包）：
 
@@ -150,9 +150,9 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 
 ## 保存总结
 
-分析完成后把总结写成 Markdown，默认存到**当前工作目录**下的 `vidbrief-summaries/`：
+分析完成后把总结写成 Markdown，默认存到**当前工作目录**下的 `video-brief-summaries/`：
 
-- 路径：`./vidbrief-summaries/YYYY-MM-DD-视频标题简述.md`（标题里不能做文件名的字符替换成 `-`，控制在 60 字符内）
+- 路径：`./video-brief-summaries/YYYY-MM-DD-视频标题简述.md`（标题里不能做文件名的字符替换成 `-`，控制在 60 字符内）
 - 用户指定了位置就用用户的。
 - 写完用你的文件输出能力把该文件呈现给用户。
 
@@ -233,10 +233,10 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 分析完成、总结已保存后删掉临时目录：
 
 ```bash
-rm -rf "$WORK"   # 先确认 $WORK 确为 .vidbrief/ 下的临时目录
+rm -rf "$WORK"   # 先确认 $WORK 确为 .video-brief/ 下的临时目录
 ```
 
-用户明确说要保留素材（音频、帧、字幕原文件）时不要删。`./vidbrief-summaries/` 里的总结文件不属于临时产物，永远不删。
+用户明确说要保留素材（音频、帧、字幕原文件）时不要删。`./video-brief-summaries/` 里的总结文件不属于临时产物，永远不删。
 
 ## 示例
 
