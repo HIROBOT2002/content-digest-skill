@@ -1,0 +1,15 @@
+# 临时产物与运行输出
+output/
+.vidbrief/
+vidbrief-summaries/
+__pycache__/
+*.pyc
+assets/cookies/
+
+# 本地虚拟环境
+.venv/
+venv/
+
+# 操作系统
+.DS_Store
+Thumbs.db
