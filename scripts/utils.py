@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""video-brief 共用工具函数。"""
+"""content-digest 共用工具函数。"""
 
 import json
 import os
@@ -12,12 +12,12 @@ SUBTITLE_PATTERNS = ("*.srt", "*.vtt", "*.ass", "*.json")
 AUDIO_PATTERNS = ("*.m4a", "*.mp3", "*.wav", "*.webm", "*.opus", "*.ogg", "*.flac")
 VIDEO_PATTERNS = ("*.mp4", "*.mkv", "*.webm", "*.flv", "*.mov", "*.ts", "*.avi")
 
-# ffmpeg 不在 PATH 时，可通过环境变量 VIDEO_BRIEF_FFMPEG_DIR 指定其所在目录
-FFMPEG_DIR_ENV = "VIDEO_BRIEF_FFMPEG_DIR"
+# ffmpeg 不在 PATH 时，可通过环境变量 CONTENT_DIGEST_FFMPEG_DIR 指定其所在目录
+FFMPEG_DIR_ENV = "CONTENT_DIGEST_FFMPEG_DIR"
 
 
 def ensure_ffmpeg_on_path() -> bool:
-    """ffmpeg 不在 PATH 时，尝试 VIDEO_BRIEF_FFMPEG_DIR 指向的目录并临时注入 PATH。"""
+    """ffmpeg 不在 PATH 时，尝试 CONTENT_DIGEST_FFMPEG_DIR 指向的目录并临时注入 PATH。"""
     if shutil.which("ffmpeg"):
         return True
     directory = (os.environ.get(FFMPEG_DIR_ENV) or "").strip()
@@ -36,17 +36,19 @@ ensure_ffmpeg_on_path()
 
 
 def detect_video_platform(url: str) -> str:
-    """检测视频平台：youtube / bilibili / unknown。"""
+    """检测平台：youtube / bilibili / xiaohongshu / unknown。"""
     url = (url or "").lower()
     if "youtube.com" in url or "youtu.be" in url:
         return "youtube"
     if "bilibili.com" in url or "b23.tv" in url:
         return "bilibili"
+    if "xiaohongshu.com" in url or "xhslink.com" in url:
+        return "xiaohongshu"
     return "unknown"
 
 
 def extract_video_id(url: str) -> str:
-    """从 URL 提取视频 ID，失败时返回 'video'。"""
+    """从 URL 提取内容 ID（视频 ID / 小红书笔记 ID），失败时返回 'video'。"""
     platform = detect_video_platform(url)
 
     if platform == "youtube":
@@ -72,6 +74,19 @@ def extract_video_id(url: str) -> str:
             # b23.tv 短码不是 BV 号，加前缀区分，保证不同短链不撞目录
             return "b23-" + match.group(1)
         match = re.search(r"/(BV[a-zA-Z0-9]+)", url)
+        if match:
+            return match.group(1)
+
+    elif platform == "xiaohongshu":
+        # 笔记页链接：/explore/<24位十六进制> 或 /discovery/item/<id>
+        match = re.search(r"/(?:explore|discovery/item)/([0-9a-fA-F]{24})", url)
+        if match:
+            return match.group(1).lower()
+        # 短链：xhslink.com/a/xxxx 或 xhslink.com/m/xxxx（短码需联网解析真实 ID）
+        match = re.search(r"xhslink\.com/(?:[a-zA-Z]/)?([A-Za-z0-9]+)", url)
+        if match:
+            return "xhs-" + match.group(1)
+        match = re.search(r"/(?:explore|discovery/item)/([0-9a-zA-Z]+)", url)
         if match:
             return match.group(1)
 
@@ -153,10 +168,11 @@ def get_video_metadata(directory: str):
         return None
 
     url = info.get("webpage_url") or info.get("original_url") or ""
+    duration = info.get("duration")
     return {
         "title": info.get("title") or "未知",
-        "duration": format_duration(info.get("duration")),
-        "duration_seconds": info.get("duration") or 0,
+        "duration": format_duration(duration) if duration else "",
+        "duration_seconds": duration or 0,
         "uploader": info.get("uploader") or info.get("channel") or "未知",
         "upload_date": info.get("upload_date") or "未知",
         "view_count": info.get("view_count") or 0,
@@ -180,9 +196,9 @@ def fail(message: str, exit_code: int = 1):
 if __name__ == "__main__":
     for url in (
         "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
-        "https://youtu.be/dQw4w9WgXcQ",
         "https://www.bilibili.com/video/BV1xx411c7BF",
-        "https://b23.tv/BV1xx411c7BF",
+        "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9",
+        "http://xhslink.com/a/AbCd1234",
     ):
         print("{0}\n  平台: {1}\n  ID: {2}\n".format(
             url, detect_video_platform(url), extract_video_id(url)))

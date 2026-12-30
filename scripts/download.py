@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""下载视频字幕 / 音频 / 视频文件（YouTube、B站及 yt-dlp 其他站点）。
+"""下载视频字幕 / 音频 / 视频（YouTube、B站及 yt-dlp 其他站点），以及小红书图文笔记。
 
-三种模式：
-  subs  （默认）只取元信息与字幕，不下载媒体
-  audio 取音频，供 Whisper 转写
-  video 取视频，供抽帧做画面分析
+四种模式：
+  subs  （默认）只取元信息与字幕，不下载媒体；小红书链接为抓取图文笔记（正文 + 图片）
+  note  仅小红书：抓图文笔记（正文 + 图片）
+  audio 取音频，供本地 Whisper 转写（小红书仅视频笔记可用）
+  video 取视频，供抽帧做画面分析（小红书仅视频笔记可用）
 """
 
 import argparse
@@ -31,8 +32,8 @@ BILIBILI_SUB_LANGS = "all,-danmaku"
 
 def build_command(url, output_dir, mode, sub_langs=None,
                   cookies_file=None, cookies_from_browser=None,
-                  max_height=720):
-    """拼装 yt-dlp 命令。"""
+                  max_height=720, cookie=None):
+    """拼装 yt-dlp 命令（cookie 仅小红书图文抓取使用，这里忽略）。"""
     platform = detect_video_platform(url)
     ffmpeg = has_ffmpeg()
 
@@ -84,6 +85,32 @@ def build_command(url, output_dir, mode, sub_langs=None,
     return cmd, platform
 
 
+def _download_xhs(url, output_dir, mode, **kwargs):
+    """小红书分支：返回 payload 则直接结束；返回 None 表示继续走 yt-dlp（仅视频笔记的 audio/video）。"""
+    import xhs_note
+
+    cookie = kwargs.get("cookie")
+    cookies_file = kwargs.get("cookies_file")
+    if mode in ("subs", "note"):
+        payload = xhs_note.fetch_note(url, output_dir, cookie=cookie, cookies_file=cookies_file)
+        if kwargs.get("cookies_from_browser") and payload.get("success") is False:
+            payload["hint"] = (payload.get("hint") or "") + \
+                "（--cookies-from-browser 仅对 yt-dlp 的视频/音频生效；小红书笔记请用 --cookies 或 --cookie）"
+        return payload
+
+    # audio / video：只有视频笔记才有媒体，图文笔记直接给出明确错误
+    try:
+        note = xhs_note.probe_note(url, cookie=cookie, cookies_file=cookies_file)
+    except xhs_note.NoteFetchError as exc:
+        return {"success": False, "platform": "xiaohongshu", "mode": mode,
+                "error": str(exc), "hint": exc.hint}
+    if not note.get("has_video"):
+        return {"success": False, "platform": "xiaohongshu", "mode": mode,
+                "error": "小红书图文笔记没有音频/视频，无法使用 --audio / --video",
+                "hint": "直接去掉 --audio/--video 重跑默认模式，即可抓取正文与图片"}
+    return None
+
+
 def download(url, output_dir, mode="subs", **kwargs):
     output_dir = str(Path(output_dir))
     cookies_file = kwargs.get("cookies_file")
@@ -95,6 +122,15 @@ def download(url, output_dir, mode="subs", **kwargs):
             "mode": mode,
         }
     Path(output_dir).mkdir(parents=True, exist_ok=True)
+    platform = detect_video_platform(url)
+
+    if platform == "xiaohongshu":
+        result = _download_xhs(url, output_dir, mode, **kwargs)
+        if result is not None:
+            return result
+    elif mode == "note":
+        return {"success": False, "platform": platform, "mode": mode,
+                "error": "note 模式仅支持小红书链接；其他平台请用 subs/audio/video"}
 
     cmd, platform = build_command(url, output_dir, mode, **kwargs)
     print("执行: " + " ".join(cmd), file=sys.stderr)
@@ -150,17 +186,19 @@ def download(url, output_dir, mode="subs", **kwargs):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="下载视频字幕/音频/视频（基于 yt-dlp）")
-    parser.add_argument("--url", required=True, help="视频 URL")
+        description="下载视频字幕/音频/视频（基于 yt-dlp），或抓取小红书图文笔记")
+    parser.add_argument("--url", required=True, help="视频 / 笔记 URL")
     parser.add_argument("--output", required=True, help="输出目录")
-    parser.add_argument("--mode", choices=["subs", "audio", "video"], default="subs",
-                        help="subs=仅字幕（默认） audio=音频 video=视频")
+    parser.add_argument("--mode", choices=["subs", "note", "audio", "video"], default="subs",
+                        help="subs=仅字幕（默认；小红书=图文笔记） note=小红书图文笔记 audio=音频 video=视频")
+    parser.add_argument("--note", action="store_true", help="等同于 --mode note（仅小红书）")
     parser.add_argument("--audio", action="store_true", help="等同于 --mode audio")
     parser.add_argument("--video", action="store_true", help="等同于 --mode video")
     parser.add_argument("--sub-langs", help="覆盖默认字幕语言规则，如 'zh.*,en'")
-    parser.add_argument("--cookies", help="cookies.txt 文件路径")
+    parser.add_argument("--cookies", help="cookies.txt 文件路径（Netscape 格式）")
+    parser.add_argument("--cookie", help='直接给 Cookie 头（小红书图文用），如 "a1=xxx; web_session=yyy"')
     parser.add_argument("--cookies-from-browser",
-                        help="从浏览器读取 cookies：chrome/firefox/edge/brave/safari")
+                        help="从浏览器读取 cookies：chrome/firefox/edge/brave/safari（仅 yt-dlp 视频/音频）")
     parser.add_argument("--max-height", type=int, default=720, help="视频最大高度，默认 720")
 
     args = parser.parse_args()
@@ -170,6 +208,8 @@ def main():
         mode = "video"
     elif args.audio:
         mode = "audio"
+    elif args.note:
+        mode = "note"
 
     result = download(
         url=args.url,
@@ -177,6 +217,7 @@ def main():
         mode=mode,
         sub_langs=args.sub_langs,
         cookies_file=args.cookies,
+        cookie=args.cookie,
         cookies_from_browser=args.cookies_from_browser,
         max_height=args.max_height,
     )

@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""语音转写：OpenAI Whisper API 或本地模型（faster-whisper / openai-whisper）。
+"""语音转写：仅使用本地 Whisper 模型（faster-whisper 优先，退回 openai-whisper）。
 
-输出带 [HH:MM:SS] 时间戳的纯文本，便于总结时回看定位。
+不依赖任何在线转写 API / API key。输出带 [HH:MM:SS] 时间戳的纯文本，
+便于总结时回看定位。
 """
 
 import argparse
-import math
 import os
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from utils import emit, find_audio_files, has_ffmpeg, has_ffprobe  # noqa: E402
-
-API_LIMIT_MB = 24.0
+from utils import emit, find_audio_files, has_ffmpeg  # noqa: E402
 
 
 def _label(seconds: float) -> str:
@@ -26,97 +23,6 @@ def _label(seconds: float) -> str:
 
 def _log(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
-
-
-def _duration(path: Path):
-    """用 ffprobe 取时长（秒）。失败返回 None。"""
-    if not has_ffprobe():
-        return None
-    try:
-        out = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-            capture_output=True, text=True, timeout=60,
-        )
-        return float((out.stdout or "").strip())
-    except (subprocess.SubprocessError, ValueError):
-        return None
-
-
-def split_audio(audio_path: Path, work_dir: Path, max_size_mb: float = API_LIMIT_MB):
-    """超过 API 限制时按时间切片，返回 [(chunk_path, offset_seconds)]。"""
-    size_mb = audio_path.stat().st_size / (1024 * 1024)
-    if size_mb <= max_size_mb:
-        return [(audio_path, 0.0)]
-
-    if not has_ffmpeg():
-        raise RuntimeError(
-            "音频 {0:.1f}MB 超过 Whisper API 限制，切片需要 ffmpeg。"
-            "请安装 ffmpeg 并确保在 PATH 中，或改用 --local".format(size_mb))
-
-    duration = _duration(audio_path)
-    if not duration:
-        # 没有 ffprobe 时按 128kbps 粗略估算
-        duration = size_mb * 8 * 1024 / 128
-
-    pieces = max(2, math.ceil(size_mb / (max_size_mb * 0.9)))
-    segment_seconds = max(60, int(duration / pieces) + 1)
-    _log("音频 {0:.1f}MB，切分为约 {1} 段，每段 {2}s".format(size_mb, pieces, segment_seconds))
-
-    chunk_dir = work_dir / "chunks"
-    chunk_dir.mkdir(parents=True, exist_ok=True)
-    for stale in chunk_dir.glob("chunk_*"):
-        stale.unlink(missing_ok=True)
-
-    suffix = audio_path.suffix.lower()
-    pattern = str(chunk_dir / ("chunk_%03d" + (suffix if suffix else ".m4a")))
-    codec = ["-c", "copy"] if suffix in (".m4a", ".mp3", ".aac", ".flac") else \
-            ["-c:a", "aac", "-b:a", "128k"]
-
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-           "-i", str(audio_path), "-f", "segment",
-           "-segment_time", str(segment_seconds)] + codec + [pattern]
-    subprocess.run(cmd, check=True, capture_output=True)
-
-    chunks, offset = [], 0.0
-    for chunk in sorted(chunk_dir.glob("chunk_*")):
-        chunks.append((chunk, offset))
-        offset += _duration(chunk) or segment_seconds
-    if not chunks:
-        raise RuntimeError("ffmpeg 切片失败，未生成分片")
-    return chunks
-
-
-def transcribe_api(audio_path: Path, api_key: str, language=None, timestamps=False):
-    try:
-        from openai import OpenAI
-    except ImportError:
-        raise RuntimeError("缺少 openai 包，请执行：pip install openai")
-
-    client = OpenAI(api_key=api_key)
-    kwargs = {"model": "whisper-1"}
-    if language:
-        kwargs["language"] = language
-    if timestamps:
-        kwargs["response_format"] = "verbose_json"
-        kwargs["timestamp_granularities"] = ["segment"]
-    else:
-        kwargs["response_format"] = "text"
-
-    with open(audio_path, "rb") as handle:
-        result = client.audio.transcriptions.create(file=handle, **kwargs)
-
-    if not timestamps:
-        return str(result), []
-
-    segments = getattr(result, "segments", None) or []
-    if not segments and isinstance(result, dict):
-        segments = result.get("segments") or []
-    pairs = []
-    for seg in segments:
-        seg_dict = seg if isinstance(seg, dict) else seg.model_dump()
-        pairs.append((float(seg_dict.get("start") or 0), seg_dict.get("text") or ""))
-    return getattr(result, "text", "") or " ".join(t for _, t in pairs), pairs
 
 
 def _model_repo_id(model_name: str) -> str:
@@ -275,19 +181,19 @@ def transcribe_local(audio_path: Path, model_name="turbo", language=None, timest
     return result.get("text", ""), pairs
 
 
-def _render(pairs, timestamps: bool, offset: float = 0.0) -> str:
+def _render(pairs, timestamps: bool) -> str:
     if not timestamps:
         return " ".join(text.strip() for _, text in pairs if text.strip())
     lines = []
     for start, text in pairs:
         text = (text or "").strip()
         if text:
-            lines.append("[{0}] {1}".format(_label(float(start) + offset), text))
+            lines.append("[{0}] {1}".format(_label(float(start)), text))
     return "\n".join(lines)
 
 
-def transcribe(input_dir: str, output_path: str, api_key=None, local=False,
-               model="turbo", language=None, timestamps=False, device="auto"):
+def transcribe(input_dir: str, output_path: str, model="turbo", language=None,
+               timestamps=False, device="auto"):
     audio_files = find_audio_files(input_dir)
     if not audio_files:
         return {"success": False, "error": "目录中没有音频文件: " + str(input_dir),
@@ -299,27 +205,8 @@ def transcribe(input_dir: str, output_path: str, api_key=None, local=False,
     work_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        if local:
-            full_text, pairs = transcribe_local(audio_path, model, language, timestamps, device)
-            body = _render(pairs, timestamps) if pairs else full_text
-            mode = "local"
-        else:
-            api_key = api_key or os.environ.get("OPENAI_API_KEY")
-            if not api_key:
-                return {"success": False,
-                        "error": "未设置 OPENAI_API_KEY",
-                        "hint": "设置环境变量，或加 --local 使用本地模型"}
-            mode = "api"
-            chunks = split_audio(Path(audio_path), work_dir)
-            rendered = []
-            for index, (chunk, offset) in enumerate(chunks, 1):
-                _log("转写分片 {0}/{1}: {2}".format(index, len(chunks), chunk.name))
-                text, pairs = transcribe_api(Path(chunk), api_key, language, timestamps)
-                rendered.append(_render(pairs, timestamps, offset) if pairs else text)
-                if len(chunks) > 1:
-                    chunk.unlink(missing_ok=True)
-            body = "\n".join(part for part in rendered if part)
-
+        full_text, pairs = transcribe_local(audio_path, model, language, timestamps, device)
+        body = _render(pairs, timestamps) if pairs else full_text
         body = (body or "").strip()
         if not body:
             return {"success": False, "error": "转写结果为空，音频可能没有语音内容"}
@@ -327,7 +214,7 @@ def transcribe(input_dir: str, output_path: str, api_key=None, local=False,
         Path(output_path).write_text(body, encoding="utf-8")
         return {
             "success": True,
-            "mode": mode,
+            "mode": "local",
             "input": str(audio_path),
             "output": str(output_path),
             "char_count": len(body),
@@ -339,11 +226,9 @@ def transcribe(input_dir: str, output_path: str, api_key=None, local=False,
 
 
 def main():
-    parser = argparse.ArgumentParser(description="语音转文字（Whisper API / 本地模型）")
+    parser = argparse.ArgumentParser(description="语音转文字（仅本地 Whisper 模型，不使用在线 API）")
     parser.add_argument("--input-dir", required=True, help="包含音频文件的目录")
     parser.add_argument("--output", required=True, help="输出文本路径")
-    parser.add_argument("--api-key", help="OpenAI API key（默认读 OPENAI_API_KEY）")
-    parser.add_argument("--local", action="store_true", help="使用本地模型")
     parser.add_argument("--model", default="turbo",
                         help="本地模型: tiny/base/small/medium/large-v3/turbo")
     parser.add_argument("--language", help="语言代码，如 zh、en")
@@ -355,8 +240,6 @@ def main():
     result = transcribe(
         input_dir=args.input_dir,
         output_path=args.output,
-        api_key=args.api_key,
-        local=args.local,
         model=args.model,
         language=args.language,
         timestamps=args.timestamps,

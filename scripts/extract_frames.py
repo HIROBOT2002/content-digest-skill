@@ -295,7 +295,7 @@ def extract_frames(video: Path, output_dir: Path, interval: float = 30.0,
     if not ffmpeg or not ffprobe:
         raise RuntimeError(
             "抽帧需要 ffmpeg 与 ffprobe。请安装并确保二者在 PATH 中"
-            "（或设置 VIDEO_BRIEF_FFMPEG_DIR）；也可以跳过抽帧，"
+            "（或设置 CONTENT_DIGEST_FFMPEG_DIR）；也可以跳过抽帧，"
             "仅基于字幕或转写作答并说明限制")
     if not video.is_file():
         raise FileNotFoundError("找不到视频文件: " + str(video))

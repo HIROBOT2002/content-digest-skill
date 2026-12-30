@@ -56,7 +56,7 @@ def find_local_whisper_python():
         if path and path not in candidates:
             candidates.append(path)
 
-    add(os.environ.get("VIDEO_BRIEF_PYTHON"))
+    add(os.environ.get("CONTENT_DIGEST_PYTHON"))
     add(sys.executable)
     for name in ("python3", "python"):
         add(shutil.which(name))
@@ -71,9 +71,7 @@ def install_hint(key: str) -> str:
     if key == "yt-dlp":
         return "pip install -U yt-dlp  （或用系统包管理器安装）"
     if key in ("ffmpeg", "ffprobe"):
-        return "安装 ffmpeg/ffprobe 并加入 PATH，或设置 VIDEO_BRIEF_FFMPEG_DIR 指向其所在目录"
-    if key == "openai":
-        return "pip install openai  （并设置 OPENAI_API_KEY）"
+        return "安装 ffmpeg/ffprobe 并加入 PATH，或设置 CONTENT_DIGEST_FFMPEG_DIR 指向其所在目录"
     if key == "faster_whisper":
         return "pip install faster-whisper  （本地转写，推荐，无需系统 ffmpeg）"
     if key == "whisper":
@@ -88,15 +86,14 @@ def main():
     ffprobe = check_command("ffprobe", "-version")
 
     modules = {name: check_module(name)
-               for name in ("openai", "faster_whisper", "whisper")}
-    api_key = bool(os.environ.get("OPENAI_API_KEY"))
+               for name in ("faster_whisper", "whisper")}
     venv_python = None
     if not (modules["faster_whisper"] or modules["whisper"]):
         venv_python = find_local_whisper_python()
 
     missing_required, degraded, hints = [], [], []
 
-    print("=== video-brief 依赖检查 ===")
+    print("=== content-digest 依赖检查 ===")
     print("系统: {0} / Python {1}".format(system, platform.python_version()))
     print()
 
@@ -131,14 +128,8 @@ def main():
         degraded.append("local_whisper")
         hints.append(install_hint("faster_whisper"))
 
-    if modules["openai"] and api_key:
-        print("[OK]      Whisper API   openai 包与 OPENAI_API_KEY 均已就绪")
-    elif modules["openai"]:
-        print("[DEGRADED] Whisper API   有 openai 包但未设置 OPENAI_API_KEY")
-        degraded.append("openai_api_key")
-    else:
-        print("[DEGRADED] Whisper API   未安装 openai 包")
-        degraded.append("openai")
+    print()
+    print("转写仅支持本地模型（faster-whisper / openai-whisper），不使用在线 API。")
 
     payload = {
         "ok": not missing_required,
@@ -147,12 +138,11 @@ def main():
         "commands": {"yt-dlp": yt_dlp, "ffmpeg": ffmpeg, "ffprobe": ffprobe},
         "python_modules": modules,
         "local_whisper_python": venv_python,
-        "openai_api_key": api_key,
         "missing_required": missing_required,
         "degraded": sorted(set(degraded)),
         "capabilities": {
             "subtitles": bool(yt_dlp["installed"]),
-            "audio_transcribe_api": bool(yt_dlp["installed"] and modules["openai"] and api_key),
+            "xiaohongshu_note": True,
             "audio_transcribe_local": bool(
                 yt_dlp["installed"] and (modules["faster_whisper"] or modules["whisper"] or venv_python)),
             "srt_conversion": bool(ffmpeg["installed"]),
@@ -167,7 +157,7 @@ def main():
     else:
         labels = {
             "subtitles": "字幕抓取",
-            "audio_transcribe_api": "API 转写",
+            "xiaohongshu_note": "小红书图文抓取",
             "audio_transcribe_local": "本地转写",
             "srt_conversion": "字幕转 srt",
             "frame_extraction": "关键帧抽取",

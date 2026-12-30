@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""video-brief 冒烟测试：校验仓库结构、脚本可用性与一次离线端到端调用。
+"""content-digest 冒烟测试：校验仓库结构、脚本可用性与离线端到端调用。
 
 仅使用标准库，不依赖网络；需要 ffmpeg/ffprobe 的抽帧用例在缺失时自动跳过。
 
@@ -144,6 +144,9 @@ def test_utils():
         "https://www.bilibili.com/video/BV1xx411c7BF": "BV1xx411c7BF",
         "https://b23.tv/BV1xx411c7BF": "BV1xx411c7BF",
         "https://b23.tv/abcdef": "b23-abcdef",
+        "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9": "6411cf99000000001300b6d9",
+        "https://www.xiaohongshu.com/discovery/item/674051740000000007027a15?xsec_token=abc": "674051740000000007027a15",
+        "http://xhslink.com/a/AbCd1234": "xhs-AbCd1234",
     }
     bad = {url: utils.extract_video_id(url) for url, want in cases.items()
            if utils.extract_video_id(url) != want}
@@ -151,7 +154,9 @@ def test_utils():
     check(
         "utils.detect_video_platform 用例通过",
         utils.detect_video_platform("https://www.youtube.com/watch?v=x") == "youtube"
-        and utils.detect_video_platform("https://www.bilibili.com/video/BV1") == "bilibili",
+        and utils.detect_video_platform("https://www.bilibili.com/video/BV1") == "bilibili"
+        and utils.detect_video_platform("https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9") == "xiaohongshu"
+        and utils.detect_video_platform("http://xhslink.com/a/AbCd1234") == "xiaohongshu",
     )
 
 
@@ -160,7 +165,7 @@ def _write(path, content):
 
 
 def test_extract_subtitles():
-    with tempfile.TemporaryDirectory(prefix="video-brief_smoke_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
         tmp = Path(tmp)
         _write(tmp / "demo.info.json", json.dumps({"title": "demo", "duration": 120}))
         long_line1 = "这是一段用于验证字幕解析的中文内容，时间戳应被保留。" * 6
@@ -184,7 +189,7 @@ def test_extract_subtitles():
             "coverage={0} verdict={1}".format(payload.get("coverage"), payload.get("verdict")),
         )
 
-    with tempfile.TemporaryDirectory(prefix="video-brief_smoke_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
         tmp = Path(tmp)
         _write(tmp / "short.info.json", json.dumps({"title": "short", "duration": 60}))
         _write(tmp / "short.en.srt", "1\n00:00:00,000 --> 00:00:02,000\nshort\n")
@@ -209,30 +214,226 @@ def test_setup_check():
         proc.returncode in (0, 1)
         and isinstance(payload.get("capabilities"), dict)
         and set(payload["capabilities"]) >= {
-            "subtitles", "audio_transcribe_api", "audio_transcribe_local",
+            "subtitles", "xiaohongshu_note", "audio_transcribe_local",
             "srt_conversion", "frame_extraction",
         }
+        and "audio_transcribe_api" not in payload["capabilities"]
+        and "openai_api_key" not in payload
         and isinstance(payload.get("missing_required"), list)
     )
     check(
-        "setup_check 输出可解析 JSON 且含能力矩阵",
+        "setup_check 输出可解析 JSON 且含能力矩阵（不含 API 转写）",
         ok,
         "ok={0} missing={1}".format(payload.get("ok"), payload.get("missing_required")),
     )
 
 
 def test_cli_help():
-    scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py"]
+    scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py",
+               "xhs_note.py"]
     bad = []
     for name in scripts:
         proc = run([sys.executable, SCRIPTS / name, "--help"])
         if proc.returncode != 0 or "usage" not in (proc.stdout or "").lower():
             bad.append(name)
     check(
-        "四个主要脚本 --help 可运行",
+        "主要脚本 --help 可运行",
         not bad,
         "failed={0}".format(bad) if bad else str(len(scripts)) + " scripts",
     )
+
+
+def test_local_transcribe_only():
+    proc = run([sys.executable, SCRIPTS / "transcribe.py", "--help"])
+    help_text = (proc.stdout or "") + (proc.stderr or "")
+    banned = ["--api" + "-key", "--lo" + "cal"]
+    check(
+        "transcribe 仅本地模型（无 API 参数）",
+        proc.returncode == 0 and not any(flag in help_text for flag in banned),
+    )
+
+
+def test_no_online_transcribe_api():
+    banned = ["OPENAI_API_KEY", "Whisper API", "--api-key", "openai_api_key", "transcribe_api"]
+    hits = []
+    for path in ROOT.rglob("*"):
+        if not path.is_file() or ".git" in path.parts or "tests" in path.parts:
+            continue
+        if path.suffix.lower() not in (".py", ".md", ".env", ".txt", ".example") \
+                and path.name != ".gitignore":
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        for token in banned:
+            if token in text:
+                hits.append(path.relative_to(ROOT).as_posix() + ":" + token)
+    check("仓库（除测试外）无在线转写 API 残留", not hits, str(hits) if hits else "clean")
+
+
+def test_note_path():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import note_path
+    finally:
+        sys.path.pop(0)
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        info = tmp / "demo.info.json"
+        info.write_text(json.dumps({
+            "uploader": "测试博主",
+            "title": "为什么你总是拖延？3 个方法 #效率# #自我管理[话题]#",
+            "upload_date": "20261229",
+        }, ensure_ascii=False), encoding="utf-8")
+        res = note_path.resolve_note_path(base_dir=tmp, info_json=info, today="20261230")
+        want_dir = tmp / "测试博主"
+        want_name = "20261229-为什么你总是拖延-3-个方法.md"
+        ok1 = (
+            res["date"] == "20261229" and res["date_source"] == "publish"
+            and Path(res["path"]) == want_dir / want_name and res["collision"] is False
+        )
+        want_dir.mkdir()
+        (want_dir / want_name).write_text("old", encoding="utf-8")
+        res2 = note_path.resolve_note_path(base_dir=tmp, info_json=info, today="20261230")
+        ok2 = (
+            res2["collision"] is True
+            and Path(res2["alternative_path"]).name == "20261229-为什么你总是拖延-3-个方法-2.md"
+        )
+        res3 = note_path.resolve_note_path(
+            base_dir=tmp, info={"uploader": "A/B", "title": ""}, today="20261230")
+        ok3 = (
+            res3["date"] == "20261230" and res3["date_source"] == "digest"
+            and res3["author_dir"] == "A-B" and res3["title_slug"] == "未命名"
+            and res3["filename"] == "20261230-未命名.md"
+        )
+        check(
+            "note_path：<作者>/<yyyymmdd>-<标题>.md、发布日期优先、日期回退、冲突备选名",
+            ok1 and ok2 and ok3,
+            "{0} | {1}".format(res["filename"], res["date_source"]),
+        )
+
+
+def test_xhs_note():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import xhs_note
+        import download
+    finally:
+        sys.path.pop(0)
+
+    note_id = "6411cf99000000001300b6d9"
+    state = {
+        "note": {
+            "noteDetailMap": {
+                note_id: {
+                    "note": {
+                        "noteId": note_id,
+                        "type": "normal",
+                        "title": "测试笔记标题",
+                        "desc": "这是正文第一段。",
+                        "user": {"userId": "u001", "nickname": "测试博主"},
+                        "time": 1767000000000,
+                        "ipLocation": "上海",
+                        "imageList": [
+                            {"urlDefault": "https://img.example.test/a.jpg",
+                             "width": 1080, "height": 1440,
+                             "infoList": [{"imageScene": "WB_DFT",
+                                           "url": "https://img.example.test/a_dft.jpg"}]},
+                            {"urlPre": "https://img.example.test/b.jpg",
+                             "width": 1080, "height": 1440},
+                        ],
+                        "tagList": [{"name": "标签A"}, {"name": "标签B"}],
+                        "interactInfo": {"likedCount": "1234", "collectedCount": "234"},
+                    }
+                }
+            }
+        }
+    }
+    html = ("<html><script>window.__INITIAL_STATE__="
+            + json.dumps(state, ensure_ascii=False) + "</script></html>")
+    parsed = xhs_note.parse_note_html(
+        html, "https://www.xiaohongshu.com/explore/" + note_id)
+
+    calls = []
+
+    def fake_get(url, headers=None, timeout=30):
+        calls.append(url)
+        if "xhslink.com" in url:
+            return (html.encode("utf-8"), "text/html; charset=utf-8",
+                    "https://www.xiaohongshu.com/discovery/item/" + note_id + "?xsec_token=x")
+        if "img.example.test" in url:
+            return b"\xff\xd8\xff\xe0FAKEJPEG", "image/jpeg", url
+        raise AssertionError("unexpected url: " + url)
+
+    original_get = xhs_note._http_get
+    original_probe = xhs_note.probe_note
+    xhs_note._http_get = fake_get
+    try:
+        with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+            tmp = Path(tmp)
+            payload = xhs_note.fetch_note("http://xhslink.com/a/AbCd1234", tmp, timeout=5)
+            info_path = tmp / (note_id + ".info.json")
+            info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.exists() else {}
+            image_files = [Path(p) for p in payload.get("image_files", [])]
+            ok = (
+                payload.get("success") is True
+                and payload.get("note_id") == note_id
+                and payload.get("author") == "测试博主"
+                and payload.get("upload_date") == "20251229"
+                and payload.get("image_count") == 2
+                and len(image_files) == 2 and all(p.is_file() and p.stat().st_size > 0 for p in image_files)
+                and info.get("uploader") == "测试博主" and info.get("platform") == "xiaohongshu"
+                and "https://img.example.test/a_dft.jpg" in calls
+                and "https://img.example.test/a.jpg" not in calls
+            )
+            check(
+                "xhs_note 离线端到端：短链解析 + 正文/元信息 + 图片下载 + 优先 WB_DFT 图源",
+                ok and parsed.get("title") == "测试笔记标题"
+                and parsed.get("tags") == ["标签A", "标签B"]
+                and parsed.get("note_type") == "image",
+                "author={0} date={1} images={2}".format(
+                    payload.get("author"), payload.get("upload_date"), len(image_files)),
+            )
+
+            # 图文笔记请求 audio/video → 明确报错而不是让 yt-dlp 空跑
+            xhs_note.probe_note = lambda url, **kw: {"has_video": False, "note_type": "image"}
+            res_audio = download.download(
+                "https://www.xiaohongshu.com/explore/" + note_id, tmp / "audio_try", mode="audio")
+            res_note_on_yt = download.download(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ", tmp / "yt_try", mode="note")
+            check(
+                "图文笔记拒绝 audio/video；note 模式拒绝非小红书链接",
+                res_audio.get("success") is False and "图文笔记" in str(res_audio.get("error"))
+                and res_note_on_yt.get("success") is False
+                and "仅支持小红书" in str(res_note_on_yt.get("error")),
+                str(res_audio.get("error"))[:60],
+            )
+
+            # 未登录/无效链接被重定向 → 明确的错误原因与可操作提示
+            login_err = None
+            try:
+                xhs_note.parse_note_html(
+                    "<html></html>",
+                    "https://www.xiaohongshu.com/login?redirectPath=%2Fexplore%2F" + note_id)
+            except xhs_note.NoteFetchError as exc:
+                login_err = exc
+            login_msg = str(login_err) if login_err else ""
+            login_hint = getattr(login_err, "hint", "") or ""
+            dead_err = None
+            try:
+                xhs_note.parse_note_html(
+                    html, "https://www.xiaohongshu.com/404?error_code=300031&error_msg=x")
+            except xhs_note.NoteFetchError as exc:
+                dead_err = exc
+            dead_msg = str(dead_err) if dead_err else ""
+            dead_hint = getattr(dead_err, "hint", "") or ""
+            check(
+                "xhs_note 重定向识别：登录页 / 404 给出明确原因与获取指引",
+                ("登录" in login_msg and "--cookies" in login_hint)
+                and ("无法浏览" in dead_msg and "xsec_token" in dead_msg and "分享" in dead_hint),
+                (dead_msg or login_msg or "no-error")[:48],
+            )
+    finally:
+        xhs_note._http_get = original_get
+        xhs_note.probe_note = original_probe
 
 
 def test_extract_frames():
@@ -240,7 +441,7 @@ def test_extract_frames():
     if not ffmpeg or not ffprobe:
         skip("extract_frames 双轨抽帧端到端", "未找到 ffmpeg/ffprobe")
         return
-    with tempfile.TemporaryDirectory(prefix="video-brief_smoke_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
         tmp = Path(tmp)
         video = tmp / "sample.mp4"
         make = run([
@@ -280,10 +481,12 @@ def test_extract_frames():
 
 
 def main():
-    print("video-brief 冒烟测试 @ " + str(ROOT))
+    print("content-digest 冒烟测试 @ " + str(ROOT))
     print("=" * 60)
     for test in (test_structure, test_scripts_compile, test_utils, test_extract_subtitles,
-                 test_setup_check, test_cli_help, test_extract_frames):
+                 test_setup_check, test_cli_help, test_local_transcribe_only,
+                 test_no_online_transcribe_api, test_xhs_note, test_note_path,
+                 test_extract_frames):
         try:
             test()
         except Exception as exc:  # noqa: BLE001 - 单个用例异常不应中断整体测试

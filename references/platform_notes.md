@@ -57,8 +57,45 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 | 现象 | 处理 |
 |---|---|
 | `Video unavailable` | 校验 URL，或视频已删除/私享 |
-| 无字幕 | 走 `--audio` + `transcribe.py`（或 `run_local.py`） |
+| 无字幕 | 走 `--audio` + `run_local.py`（仅本地 Whisper） |
 | 下载报错且提示签名问题 | 更新 `yt-dlp`：`pip install -U yt-dlp` |
+
+---
+
+## 小红书（xiaohongshu.com）图文笔记
+
+### 抓取原理
+- `download.py` 识别小红书链接后调用 `scripts/xhs_note.py`（纯标准库），读取笔记页 HTML 里的 `window.__INITIAL_STATE__`，取 `note.noteDetailMap[<id>].note`：标题、正文 `desc`、作者 `user.nickname`、发布时间 `time`（毫秒）、标签 `tagList`、图片 `imageList`。
+- 图片按 `WB_DFT`（默认原图）→ `urlDefault` → 其它 `infoList` → `urlPre` 的顺序选源，保存到 `$WORK/images/01.jpg`、`02.jpg`…；`<笔记ID>.info.json` 沿用与 yt-dlp 相同的字段（`title` / `uploader` / `upload_date` / `webpage_url` / `description`），并附 `note_type`、`has_video`、`tags`、`images`、`interact`。
+- 链接形态：`https://www.xiaohongshu.com/explore/<id>`、`/discovery/item/<id>?xsec_token=...`、以及 `xhslink.com` 短链（自动跟随跳转取得真实 ID）。
+
+### 登录 / 风控
+
+- 公开笔记通常不需要登录；出现 `HTTP 403/461`、页面无 `__INITIAL_STATE__`、`未找到笔记内容` 时，说明需要登录或触发风控：
+  - 方式 1：浏览器登录小红书后导出 Netscape 格式 cookies.txt → `--cookies "<cookies.txt>"`；
+  - 方式 2：从浏览器请求头复制 Cookie → `--cookie "a1=...; web_session=..."`；
+  - 不要把 cookies 提交到版本库（`assets/cookies/` 已被 `.gitignore` 忽略）。
+- 抓取失败就如实告知，不要凭标题/封面猜正文。
+
+### 视频笔记
+
+- `has_video: true` 的笔记也有 `imageList`（封面/画面帧），默认仍先抓正文与图片；需要视频/音频时对同一链接再执行：
+
+```bash
+python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --audio 后 run_local.py
+```
+
+- 小红书视频没有字幕，要文字内容就走 `--audio` + `run_local.py` 本地转写。
+
+### 常见问题
+
+| 现象 | 处理 |
+|---|---|
+| `HTTP 403` / `HTTP 461` | 需要 Cookie：`--cookie` 或 `--cookies` |
+| `页面中没有 __INITIAL_STATE__` | 页面结构变化或需要登录；先确认浏览器能打开，再带 Cookie 重试 |
+| `未找到笔记内容` | 笔记已删除/仅自己可见，或分享页不是笔记页 |
+| 部分图片 `failed_images` | 单张 CDN 失败不影响其它图片；在笔记附录「素材」写明失败张数 |
+| `小红书图文笔记没有音频/视频` | 该笔记是图文，去掉 `--audio`/`--video` 用默认模式 |
 
 ---
 
@@ -67,9 +104,9 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 | 问题 | 处理 |
 |---|---|
 | 解释器命令名不同 | 有的系统只有 `python3`，有的只有 `python`；以能运行 `setup_check.py` 的为准，文档命令中的 `python` 自行替换 |
-| 缺 ffmpeg | 用系统包管理器安装，或下载静态包后确保 `ffmpeg` / `ffprobe` 在 `PATH`，或设置 `VIDEO_BRIEF_FFMPEG_DIR`；重开终端后 `ffmpeg -version` 验证 |
+| 缺 ffmpeg | 用系统包管理器安装，或下载静态包后确保 `ffmpeg` / `ffprobe` 在 `PATH`，或设置 `CONTENT_DIGEST_FFMPEG_DIR`；重开终端后 `ffmpeg -version` 验证 |
 | 路径含空格 / 中文 | 脚本内部统一 UTF-8；调用时给路径加引号 |
-| 路径过长报错 | 把 `WORK` 放在较浅的目录，如 `<临时目录>/vs/<id>` |
+| 路径过长报错 | 把 `WORK` 放在较浅的目录，如 `<临时目录>/cd/<id>` |
 | 安全软件拦截子进程 | 将 ffmpeg 及所用 Python 解释器加入白名单 |
 
 ---
@@ -81,18 +118,17 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 2. 文件名带 `zh` / `zh-Hans` 的多为人工或平台中文轨。
 3. `extract_subtitles.py` 返回的 `coverage` 低于 0.6，或 `char_count` 低于 300，就该补转写。
 
-### 转写选择
+### 转写选择（仅本地模型，无在线 API）
 | 场景 | 建议 |
 |---|---|
-| 短视频、追求速度 | Whisper API（`--language zh` 提升中文准确率） |
-| 长视频、想省钱 | `--local --model turbo`（或直接用 `run_local.py`） |
+| 默认 / 追求质量 | `run_local.py`（默认 `--model turbo`）；中文加 `--language zh` |
 | 没有系统 ffmpeg | `pip install faster-whisper`（PyAV 解码，不需要系统 ffmpeg） |
 | 首次试用、只想看个大概 | `--model tiny`（75MB，几秒下完） |
 | 有 N 卡 | 保持默认 `--device auto`：有可用 CUDA 用 GPU（float16），初始化/推理失败自动回落 CPU；只有强制 `--device cuda` 且缺 CUDA 运行库时才会报错（如 cublas / cudnn 相关库找不到） |
 
 模型首次使用会下载：`tiny`≈75MB、`small`≈480MB、`turbo`≈1.6GB，缓存在 `~/.cache/huggingface`（可用 `HF_HOME` 调整）。
 模型已缓存时脚本自动置 `HF_HUB_OFFLINE=1` 离线加载、跳过联网校验；未缓存才联网下载。需要镜像或代理时由使用方设置 `HF_ENDPOINT` / `HF_HUB_OFFLINE` / `HTTPS_PROXY`，本副本不内置任何镜像地址。
-本地转写用 `scripts/run_local.py` 启动，会自动挑装有 faster-whisper 的解释器（可用 `VIDEO_BRIEF_PYTHON` 指定具体 python）。
+本地转写用 `scripts/run_local.py` 启动，会自动挑装有 faster-whisper 的解释器（可用 `CONTENT_DIGEST_PYTHON` 指定具体 python）。
 
 CPU（int8，约 12 核）速度参考：
 
@@ -114,7 +150,7 @@ CPU（int8，约 12 核）速度参考：
 ### 清理
 
 ```bash
-rm -rf "$WORK"   # 先确认 $WORK 确为 .video-brief/ 下的临时目录
+rm -rf "$WORK"   # 先确认 $WORK 确为 .content-digest/ 下的临时目录
 ```
 
-`./video-brief-summaries/` 下的总结文件是交付物，不要清理。
+`<UP 主或作者>/<yyyymmdd>-<标题简述>.md` 下的笔记是交付物，不要清理。
