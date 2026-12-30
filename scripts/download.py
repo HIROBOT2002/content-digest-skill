@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""下载视频字幕 / 音频 / 视频（YouTube、B站及 yt-dlp 其他站点），以及小红书图文笔记。
+"""下载视频字幕 / 音频 / 视频（B站，基于 yt-dlp），以及小红书图文笔记。
+
+仅支持 B站与小红书链接；其他链接直接返回「不支持的链接」。
 
 四种模式：
   subs  （默认）只取元信息与字幕，不下载媒体；小红书链接为抓取图文笔记（正文 + 图片）
@@ -26,8 +28,11 @@ from utils import (  # noqa: E402
     has_ffmpeg,
 )
 
-YOUTUBE_SUB_LANGS = "zh-Hans,zh-Hant,zh.*,en.*,en"
 BILIBILI_SUB_LANGS = "all,-danmaku"
+UNSUPPORTED_URL_ERROR = (
+    "不支持的链接：content-digest 仅支持 B站（bilibili.com / b23.tv）"
+    "与小红书（xiaohongshu.com / xhslink.com）"
+)
 
 
 def build_command(url, output_dir, mode, sub_langs=None,
@@ -46,9 +51,7 @@ def build_command(url, output_dir, mode, sub_langs=None,
     ]
 
     if mode == "subs":
-        langs = sub_langs or (
-            BILIBILI_SUB_LANGS if platform == "bilibili" else YOUTUBE_SUB_LANGS
-        )
+        langs = sub_langs or BILIBILI_SUB_LANGS
         cmd += [
             "--skip-download",
             "--write-subs",
@@ -121,8 +124,12 @@ def download(url, output_dir, mode="subs", **kwargs):
             "platform": detect_video_platform(url),
             "mode": mode,
         }
-    Path(output_dir).mkdir(parents=True, exist_ok=True)
     platform = detect_video_platform(url)
+    if platform == "unknown":
+        return {"success": False, "platform": platform, "mode": mode,
+                "error": UNSUPPORTED_URL_ERROR,
+                "hint": "请改用 B站视频或小红书笔记链接"}
+    Path(output_dir).mkdir(parents=True, exist_ok=True)
 
     if platform == "xiaohongshu":
         result = _download_xhs(url, output_dir, mode, **kwargs)
@@ -130,7 +137,7 @@ def download(url, output_dir, mode="subs", **kwargs):
             return result
     elif mode == "note":
         return {"success": False, "platform": platform, "mode": mode,
-                "error": "note 模式仅支持小红书链接；其他平台请用 subs/audio/video"}
+                "error": "note 模式仅支持小红书链接；B站视频请用 subs/audio/video"}
 
     cmd, platform = build_command(url, output_dir, mode, **kwargs)
     print("执行: " + " ".join(cmd), file=sys.stderr)

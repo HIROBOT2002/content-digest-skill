@@ -1,5 +1,7 @@
 # 平台与排障说明
 
+支持平台：B站（视频）与小红书（图文笔记 / 视频笔记）。其他平台的链接会被 `download.py` 拒绝（`不支持的链接`）。
+
 ## B站（bilibili.com）
 
 ### 访问限制
@@ -39,29 +41,6 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 
 ---
 
-## YouTube
-
-### 访问要求
-- 多数视频无需登录；年龄限制视频需要 cookies。
-- 若所在网络访问 YouTube 受限，通过 `HTTPS_PROXY` / `HTTP_PROXY` 环境变量提供代理，`yt-dlp` 会自动读取。
-
-### 字幕类型
-- **CC 字幕**：官方或社区贡献，质量最高。
-- **自动字幕**：机器生成，专有名词和人名容易错。
-
-### 语言优先级
-脚本默认 `zh-Hans,zh-Hant,zh.*,en.*,en`；要强制某语言用 `--sub-langs "en"`。
-
-### 常见问题
-
-| 现象 | 处理 |
-|---|---|
-| `Video unavailable` | 校验 URL，或视频已删除/私享 |
-| 无字幕 | 走 `--audio` + `run_local.py`（仅本地 Whisper） |
-| 下载报错且提示签名问题 | 更新 `yt-dlp`：`pip install -U yt-dlp` |
-
----
-
 ## 小红书（xiaohongshu.com）图文笔记
 
 ### 抓取原理
@@ -71,9 +50,9 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 
 ### 登录 / 风控
 
-- 公开笔记通常不需要登录；出现 `HTTP 403/461`、页面无 `__INITIAL_STATE__`、`未找到笔记内容` 时，说明需要登录或触发风控：
-  - 方式 1：浏览器登录小红书后导出 Netscape 格式 cookies.txt → `--cookies "<cookies.txt>"`；
-  - 方式 2：从浏览器请求头复制 Cookie → `--cookie "a1=...; web_session=..."`；
+- 公开笔记通常不需要登录；出现 `HTTP 403/461`、页面无 `__INITIAL_STATE__`、`未找到笔记内容`、页面被重定向到 `/login` 或 `/404`（如 `error_code=300031`，链接缺少 `xsec_token`）时，说明需要登录、链接不完整或已失效：
+  - 先请用户从 App / 网页重新走「分享 → 复制链接」拿**完整链接**（带 `xsec_token`）；
+  - 仍失败时带 Cookie 重试：方式 1，浏览器登录小红书后导出 Netscape 格式 cookies.txt → `--cookies "<cookies.txt>"`；方式 2，从浏览器请求头复制 Cookie → `--cookie "a1=...; web_session=..."`；
   - 不要把 cookies 提交到版本库（`assets/cookies/` 已被 `.gitignore` 忽略）。
 - 抓取失败就如实告知，不要凭标题/封面猜正文。
 
@@ -114,7 +93,7 @@ python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --
 ## 通用建议
 
 ### 字幕质量判断
-1. 人工字幕 > B站 AI 字幕 > YouTube 自动字幕。
+1. 人工字幕 > B站 AI 字幕。
 2. 文件名带 `zh` / `zh-Hans` 的多为人工或平台中文轨。
 3. `extract_subtitles.py` 返回的 `coverage` 低于 0.6，或 `char_count` 低于 300，就该补转写。
 

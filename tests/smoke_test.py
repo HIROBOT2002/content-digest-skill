@@ -138,25 +138,24 @@ def test_utils():
         sys.path.pop(0)
 
     cases = {
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ": "dQw4w9WgXcQ",
-        "https://youtu.be/dQw4w9WgXcQ": "dQw4w9WgXcQ",
-        "https://www.youtube.com/shorts/abc123XYZ": "abc123XYZ",
         "https://www.bilibili.com/video/BV1xx411c7BF": "BV1xx411c7BF",
         "https://b23.tv/BV1xx411c7BF": "BV1xx411c7BF",
         "https://b23.tv/abcdef": "b23-abcdef",
         "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9": "6411cf99000000001300b6d9",
         "https://www.xiaohongshu.com/discovery/item/674051740000000007027a15?xsec_token=abc": "674051740000000007027a15",
         "http://xhslink.com/a/AbCd1234": "xhs-AbCd1234",
+        "https://example.com/whatever": "video",
     }
     bad = {url: utils.extract_video_id(url) for url, want in cases.items()
            if utils.extract_video_id(url) != want}
     check("utils.extract_video_id 用例通过", not bad, str(bad) if bad else str(len(cases)) + " cases")
     check(
-        "utils.detect_video_platform 用例通过",
-        utils.detect_video_platform("https://www.youtube.com/watch?v=x") == "youtube"
-        and utils.detect_video_platform("https://www.bilibili.com/video/BV1") == "bilibili"
+        "utils.detect_video_platform 用例通过（B站 / 小红书；未支持链接为 unknown）",
+        utils.detect_video_platform("https://www.bilibili.com/video/BV1") == "bilibili"
         and utils.detect_video_platform("https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9") == "xiaohongshu"
-        and utils.detect_video_platform("http://xhslink.com/a/AbCd1234") == "xiaohongshu",
+        and utils.detect_video_platform("http://xhslink.com/a/AbCd1234") == "xiaohongshu"
+        and utils.detect_video_platform("https://www.youtube.com/watch?v=x") == "unknown"
+        and utils.detect_video_platform("https://example.com/v/1") == "unknown",
     )
 
 
@@ -267,6 +266,67 @@ def test_no_online_transcribe_api():
             if token in text:
                 hits.append(path.relative_to(ROOT).as_posix() + ":" + token)
     check("仓库（除测试外）无在线转写 API 残留", not hits, str(hits) if hits else "clean")
+
+
+def test_no_youtube_residue():
+    banned = ["youtube", "youtu.be"]
+    hits = []
+    for path in ROOT.rglob("*"):
+        if not path.is_file() or ".git" in path.parts or "tests" in path.parts:
+            continue
+        if path.suffix.lower() not in (".py", ".md", ".env", ".txt", ".example") \
+                and path.name != ".gitignore":
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore").lower()
+        for token in banned:
+            if token in text:
+                hits.append(path.relative_to(ROOT).as_posix() + ":" + token)
+    check("仓库（除测试外）无 YouTube 残留", not hits, str(hits) if hits else "clean")
+
+
+def _template_block(text):
+    match = re.search(r"```markdown\s*\n(.*?)```", text, re.DOTALL)
+    return match.group(1).strip() if match else ""
+
+
+def test_note_template():
+    skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    tpl_path = ROOT / "references" / "note_template.md"
+    tpl_text = tpl_path.read_text(encoding="utf-8") if tpl_path.is_file() else ""
+    block_skill = _template_block(skill_text)
+    block_tpl = _template_block(tpl_text)
+    must_have = [
+        "# <原标题（去话题标签，不改写）>",
+        "> <一句话结论：判断句，≤60 字，带对象或条件>",
+        "`#领域/主题` `#类型` ｜ 关联：<>",
+        '- <3–6 条（按定档），每条 ≤50 字：写事实、判断、数字；不写"作者介绍了…">',
+        "## 附录",
+        "- **来源**：<原标题> · <平台> · <UP 主/作者> · <YYYY-MM-DD 发布日> · <URL>",
+        "- **素材与存疑**：",
+        "- **生成**：content-digest · 定档 <S/M/L/XL>",
+    ]
+    rules = [
+        "| S | ≤5 min / 1–3 图 | 3 条 | 1–2 节 · 合计 ≤300 字 | 550 字 | 1.5 分钟 |",
+        "| M | 5–20 min / 4–9 图 | 3–4 条 | 2–3 节 · 合计 ≤300→600 字 | 900 字 | 3 分钟 |",
+        "| L | 20–60 min / 10–18 图 | 3–5 条 | 3–5 节 · 合计 ≤900 字 | 1250 字 | 4 分钟 |",
+        "| XL | >60 min / >18 图 | 4–6 条 | 4–6 节 · 合计 ≤1200 字 | 1600 字 | 5 分钟 |",
+        "* 全篇 = 结论（≤60）+ 要点（每条 ≤50）+ 主题 + 行动（≤40），不含附录。",
+        "**取档**：", "**原样引用**：", "**步骤、命令、代码**：",
+        "**超额处理**：", "**减少字数的优先级**：", "**留空规则**：",
+    ]
+    ok = (
+        tpl_path.is_file()
+        and bool(block_skill) and block_skill == block_tpl
+        and all(m in block_skill for m in must_have)
+        and all(r in skill_text for r in rules)
+        and all(r in tpl_text for r in rules)
+        and "references/note_template.md" in skill_text
+    )
+    check(
+        "笔记模板与定档规则：SKILL.md 与 references/note_template.md 一致且要素齐全",
+        ok,
+        "{0} chars template, {1} rules".format(len(block_skill), len(rules)),
+    )
 
 
 def test_note_path():
@@ -397,13 +457,18 @@ def test_xhs_note():
             xhs_note.probe_note = lambda url, **kw: {"has_video": False, "note_type": "image"}
             res_audio = download.download(
                 "https://www.xiaohongshu.com/explore/" + note_id, tmp / "audio_try", mode="audio")
-            res_note_on_yt = download.download(
-                "https://www.youtube.com/watch?v=dQw4w9WgXcQ", tmp / "yt_try", mode="note")
+            res_note_on_bili = download.download(
+                "https://www.bilibili.com/video/BV1xx411c7BF", tmp / "bili_try", mode="note")
+            res_youtube = download.download(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ", tmp / "yt_try", mode="subs")
             check(
-                "图文笔记拒绝 audio/video；note 模式拒绝非小红书链接",
+                "图文笔记拒绝 audio/video；note 模式拒绝 B站；YouTube 等未支持链接被拒绝",
                 res_audio.get("success") is False and "图文笔记" in str(res_audio.get("error"))
-                and res_note_on_yt.get("success") is False
-                and "仅支持小红书" in str(res_note_on_yt.get("error")),
+                and res_note_on_bili.get("success") is False
+                and "仅支持小红书" in str(res_note_on_bili.get("error"))
+                and res_youtube.get("success") is False
+                and "不支持的链接" in str(res_youtube.get("error"))
+                and "仅支持 B站" in str(res_youtube.get("error")),
                 str(res_audio.get("error"))[:60],
             )
 
@@ -485,8 +550,8 @@ def main():
     print("=" * 60)
     for test in (test_structure, test_scripts_compile, test_utils, test_extract_subtitles,
                  test_setup_check, test_cli_help, test_local_transcribe_only,
-                 test_no_online_transcribe_api, test_xhs_note, test_note_path,
-                 test_extract_frames):
+                 test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
+                 test_xhs_note, test_note_path, test_extract_frames):
         try:
             test()
         except Exception as exc:  # noqa: BLE001 - 单个用例异常不应中断整体测试

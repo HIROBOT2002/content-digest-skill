@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/format-Agent%20Skills-blue.svg)](https://agentskills.io/specification)
 
-把 YouTube / B站视频和小红书图文笔记整理成**格式统一、值得反复阅读**的知识库笔记：字幕优先 → 本地 Whisper 转写 → 关键帧 / 图片 → 按 `<UP 主或作者>/<yyyymmdd>-<标题简述>.md` 保存。
+把 B站视频和小红书图文笔记整理成**格式统一、篇幅有配额、值得反复阅读**的知识库笔记：字幕优先 → 本地 Whisper 转写 → 关键帧 / 图片 → 按 `<UP 主或作者>/<yyyymmdd>-<标题简述>.md` 保存。
 
 **content-digest**（content + digest）是 `video-summarizer` 的增强可移植修改版，作为独立项目维护：在保留原流程的基础上，去除了对特定 agent、运行环境或私有配置的绑定——不依赖专属路径占位符、不包含硬编码的路径或虚拟环境、不内置镜像地址，只依赖通用的 Python 工具链与 `yt-dlp` / `ffmpeg`。把整个 `content-digest/` 目录放进目标 agent 的技能目录即可使用。
 
@@ -12,45 +12,45 @@
 
 ## 能力
 
-- **平台**：YouTube、哔哩哔哩（B站）、小红书（图文笔记；视频笔记也可抓正文+封面后取视频/音频）
+- **平台**：哔哩哔哩（B站）视频、小红书（图文笔记；视频笔记也可抓正文+封面后取视频/音频）。其他平台的链接会被直接拒绝
 - **字幕优先**：官方字幕 → 平台自动字幕 → 本地 Whisper 转写
 - **转写仅本地**：`faster-whisper`（推荐）或 `openai-whisper`，不需要任何在线转写 API 或 API key
 - **关键帧**：双轨抽样（锚点保底 + 场景变化点），带真实时间戳索引与覆盖空档，用于图表、代码、操作步骤等画面分析
 - **小红书图文**：解析笔记页正文、作者、发布时间、标签，按原顺序下载全部图片，逐张读图（纯标准库，无需额外依赖）
-- **知识笔记输出**：保存到 `./<UP 主或作者昵称>/<yyyymmdd>-<标题简述>.md`；正文只留结论与展开，来源/素材/可信度/索引统一放末尾「附录」
+- **知识笔记输出**：保存到 `./<UP 主或作者昵称>/<yyyymmdd>-<标题简述>.md`；按 S/M/L/XL 定档配额写作，正文只留结论与展开，来源/素材/定档统一放末尾「附录」
 
-### 笔记格式：正文 + 附录
+### 笔记模板与定档配额
+
+完整模板与配额规则见 [`references/note_template.md`](references/note_template.md)（上半部分为模板，下半部分为配额规则，一起使用，规则不写进笔记）：
 
 ```markdown
-# <标题>
-
-> 一句话结论（≤60 字）
-
+# <原标题（去话题标签，不改写）>
+> <一句话结论：判断句，≤60 字，带对象或条件>
+>
+> `#领域/主题` `#类型` ｜ 关联：<>
 ## 要点
-- 3–6 条，每条一句话，脱离原文也成立
-
-## 正文
-
-### <主题 1>
-经消化的内容：机制、依据、方法步骤、边界条件
-
-## 金句摘录
-> 原文 1–3 句 —— [mm:ss] 或 图 N
-
-## 行动与启发
-- [ ] 能落地的一步（可选）
-
+- <3–6 条（按定档），每条 ≤50 字：写事实、判断、数字；不写"作者介绍了…">
+## <主题词>
+<一段一论点：机制、步骤、边界按需取用；不按时间流水账>
+## <主题词>
+<…共 1–6 节、每节 ≤200 字，节数与合计见定档>
 ---
-
 ## 附录
-- **来源**：标题 · 平台 · UP 主/作者 · 发布日期 · 链接
-- **素材**：字幕类型 / 本地转写 / 关键帧 N 张（最大空档 X 秒）/ 图文图片 N 张
-- **覆盖与存疑**：未覆盖片段、识别不确定处
-- **索引**：章节时间点 或 图片序号
-- **生成**：content-digest · 整理日期 YYYY-MM-DD
+- **来源**：<原标题> · <平台> · <UP 主/作者> · <YYYY-MM-DD 发布日> · <URL>
+- **素材与存疑**：<官方字幕 / 自动字幕 / Whisper 转写 / 未抽帧 / 关键帧 N 张（最大空档 X 秒）/ 图文图片 N 张（失败 M 张）>；<未覆盖片段、识别不确定处；无则写"无">
+- **生成**：content-digest · 定档 <S/M/L/XL>（<视频 N min 或 图文 N 图> · <类型>）· 整理日期 YYYY-MM-DD
 ```
 
-文件名规则：`yyyymmdd` 取内容发布日期（`upload_date` / 小红书笔记发布时间），缺失时退回整理当天并在附录注明；标题简述去掉话题标签与标点；同一作者同日多条用各自标题区分。
+| 档 | 视频时长 / 图文张数 | 要点 | 主题节（单节 ≤200 字） | 全篇上限* | 读完约 |
+|---|---|---|---|---|---|
+| S | ≤5 min / 1–3 图 | 3 条 | 1–2 节 · 合计 ≤300 字 | 550 字 | 1.5 分钟 |
+| M | 5–20 min / 4–9 图 | 3–4 条 | 2–3 节 · 合计 ≤300→600 字 | 900 字 | 3 分钟 |
+| L | 20–60 min / 10–18 图 | 3–5 条 | 3–5 节 · 合计 ≤900 字 | 1250 字 | 4 分钟 |
+| XL | >60 min / >18 图 | 4–6 条 | 4–6 节 · 合计 ≤1200 字 | 1600 字 | 5 分钟 |
+
+\* 全篇 = 结论（≤60）+ 要点（每条 ≤50）+ 主题 + 行动（≤40），不含附录。
+
+文件名规则：`yyyymmdd` 取内容发布日期（`upload_date` / 小红书笔记发布时间），缺失时退回整理当天并在附录「来源」注明「整理日」；标题简述去掉话题标签与标点；同一作者同日多条用各自标题区分。
 
 ## 安装
 
@@ -82,7 +82,7 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 
 ## 依赖与安装
 
-- 必需：Python 3.9+、`yt-dlp`（YouTube / B站 / 小红书视频；只处理小红书图文笔记时不需要）
+- 必需：Python 3.9+、`yt-dlp`（B站视频与小红书视频笔记；只处理小红书图文笔记时不需要）
 - 推荐：`ffmpeg` / `ffprobe`（抽音频、抽帧、字幕转 srt）
 - 可选：`faster-whisper`（本地转写，推荐）或 `openai-whisper`（需系统 ffmpeg）
 
@@ -113,7 +113,7 @@ python scripts/setup_check.py
 | Python 解释器 | 必需 | 任一可用 Python 3.9+；文档命令以 `python` 为例，只有 `python3` 的环境自行替换 |
 | `CONTENT_DIGEST_PYTHON` | 可选 | 默认解释器没装 `faster-whisper` 时，指向装有它的专用 venv 的 python；`run_local.py` 与 `setup_check.py` 都会读取 |
 | `CONTENT_DIGEST_FFMPEG_DIR` | 可选 | `ffmpeg`/`ffprobe` 不在 `PATH` 时指定其所在目录 |
-| `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 所在网络访问 YouTube / 小红书等站点受限时由运行环境提供，`yt-dlp` 与脚本均会读取 |
+| `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 所在网络访问 B站 / 小红书等站点受限时由运行环境提供，`yt-dlp` 与脚本均会读取 |
 | `HF_ENDPOINT` / `HF_HOME` | 可选 | 模型下载的镜像与缓存目录，由使用方按网络情况自行设置（本项目不内置镜像地址）；模型已缓存时自动离线加载 |
 | `WHISPER_DISABLE_VAD=1` | 可选 | 强制关闭 VAD（默认开启；VAD 把语音全滤掉，或 onnxruntime 缺失/加载失败时，脚本会自动关闭 VAD 重试） |
 | Cookies（B站） | 仅 B站登录 / 限制视频需要 | `--cookies-from-browser <browser>` 从浏览器读取，或手动导出 cookies.txt 后用 `--cookies <path>` 传入 |
@@ -128,7 +128,6 @@ python scripts/setup_check.py
 在支持 skill 的 agent 里直接说：
 
 ```
-总结这个视频 https://www.youtube.com/watch?v=xxxxx
 帮我归纳这个 B站教程的方法 https://www.bilibili.com/video/BVxxxxx
 把这篇小红书整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx
 这个视频讲了什么？[URL]
@@ -174,8 +173,9 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 ├── LICENSE                      # MIT
 ├── config.example.env           # 可选环境变量模板（全部可留空）
 ├── references/
-│   ├── platform_notes.md        # 平台差异（含小红书）、跨平台注意、排障
-│   └── prompt_templates.md      # 统一知识笔记格式 / 方法归纳 / 问答写法
+│   ├── note_template.md         # 笔记模板 + 定档配额规则（上半模板、下半规则，一起使用）
+│   ├── platform_notes.md        # 平台差异（B站 / 小红书）、跨平台注意、排障
+│   └── prompt_templates.md      # 各分析类型写法差异 / 问答 / 输出示例
 ├── scripts/
 │   ├── setup_check.py           # 依赖与能力检查
 │   ├── download.py              # 字幕 / 音频 / 视频（yt-dlp）+ 小红书图文笔记分支

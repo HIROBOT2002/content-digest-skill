@@ -36,10 +36,8 @@ ensure_ffmpeg_on_path()
 
 
 def detect_video_platform(url: str) -> str:
-    """检测平台：youtube / bilibili / xiaohongshu / unknown。"""
+    """检测平台：bilibili / xiaohongshu / unknown。"""
     url = (url or "").lower()
-    if "youtube.com" in url or "youtu.be" in url:
-        return "youtube"
     if "bilibili.com" in url or "b23.tv" in url:
         return "bilibili"
     if "xiaohongshu.com" in url or "xhslink.com" in url:
@@ -48,21 +46,10 @@ def detect_video_platform(url: str) -> str:
 
 
 def extract_video_id(url: str) -> str:
-    """从 URL 提取内容 ID（视频 ID / 小红书笔记 ID），失败时返回 'video'。"""
+    """从 URL 提取内容 ID（B站视频 ID / 小红书笔记 ID），失败时返回 'video'。"""
     platform = detect_video_platform(url)
 
-    if platform == "youtube":
-        match = re.search(r"[?&]v=([a-zA-Z0-9_-]+)", url)
-        if match:
-            return match.group(1)
-        match = re.search(r"youtu\.be/([a-zA-Z0-9_-]+)", url)
-        if match:
-            return match.group(1)
-        match = re.search(r"youtube\.com/(?:shorts|live)/([a-zA-Z0-9_-]+)", url)
-        if match:
-            return match.group(1)
-
-    elif platform == "bilibili":
+    if platform == "bilibili":
         match = re.search(r"/video/(BV[a-zA-Z0-9]+)", url)
         if match:
             return match.group(1)
@@ -195,8 +182,8 @@ def fail(message: str, exit_code: int = 1):
 
 if __name__ == "__main__":
     for url in (
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         "https://www.bilibili.com/video/BV1xx411c7BF",
+        "https://b23.tv/BV1xx411c7BF",
         "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9",
         "http://xhslink.com/a/AbCd1234",
     ):
