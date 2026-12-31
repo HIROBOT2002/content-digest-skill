@@ -49,6 +49,7 @@ python scripts/login_check.py --login --test-space 517327498 --compare-anonymous
 - 首次运行：资料目录（`<技能目录>/assets/cookies/browser-profile/`，已被 `.gitignore` 忽略）里没有有效登录态时，会弹出浏览器窗口打开 B站登录页，用 B站 App 扫码（或账号密码）登录一次；脚本检测到有效 `SESSDATA` 后自动导出全部 `bilibili.com` cookies → 规范化保存到 `assets/cookies/bilibili.txt` → 跑 nav 校验与投稿接口实测 → 关闭窗口。
 - 之后：登录态有效时 `--login` 先无头复用资料目录直接导出（不弹窗）；只有登录过期才再次弹窗。`--login-timeout` 调等待秒数（默认 300），`--profile` 换资料目录。
 - 依赖：`pip install playwright`（只用系统浏览器 channel，无需 `playwright install` 下载浏览器）；未安装时其余三种方式（文件 / Cookie 头 / `--cookies-from-browser`）不受影响，脚本仍只用标准库。
+- 实测（2026-12-31，本机代理出口）：首次 `--login` 弹出 Edge 窗口，扫码后约 33 秒完成导出 + 保存 + nav 校验 + 投稿接口实测并自动关窗；之后 `--login` 无头复用资料目录约 6 秒完成、不弹窗（`browser_login.reused=true`）。
 
 ### UP 主投稿 / 合集 / 系列（expand_links.py）
 
@@ -68,7 +69,7 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 | `/favlist?fid=`、`/dynamic` 等空间子页面 | 拒绝 | 提示改用投稿 / 合集 / 系列链接或逐个粘贴视频链接 |
 
 - 输出：`source`（`kind`、`mid`、`id`、`name`、`uploader`、`total`）、`count`、`total`、`truncated`、`warnings[]`、`videos[]`（`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`）；总览链接额外带 `lists[]` 与每条视频的 `from`。按发布时间排序：默认 `--order asc`（旧→新），`--order desc` 新→旧，`--limit N` 取排序后的前 N 个。
-- **UP 主投稿的风控**：`x/space/wbi/arc/search` 对机房 / 代理 IP 与请求频率很敏感，匿名请求常返回 `code -352（风控校验失败）` 或 `HTTP 412`。实测确认 WBI 签名本身无误（错误码不是 -403）：带匿名 buvid3/buvid4、加 `dm_*` 指纹参数、换 curl 请求结果相同，属 IP 层风控。处理：不要连续重试；用登录态重试（`--cookies-from-browser chrome`、`--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）；登录态是否生效用 `scripts/login_check.py --cookies <path> --test-space <mid>` 一测便知（见上「Cookies」方式 3）；或改贴该 UP 主的合集 / 系列链接（另一组接口，通常不受影响）；或逐个粘贴视频链接。
+- **UP 主投稿的风控**：`x/space/wbi/arc/search` 对机房 / 代理 IP 与请求频率很敏感，匿名请求常返回 `code -352（风控校验失败）` 或 `HTTP 412`。实测确认 WBI 签名本身无误（错误码不是 -403）：带匿名 buvid3/buvid4、加 `dm_*` 指纹参数、换 curl 请求结果相同，属 IP 层风控。处理：不要连续重试；用登录态重试（`--cookies-from-browser chrome`、`--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）；登录态是否生效用 `scripts/login_check.py --cookies <path> --test-space <mid>` 一测便知（见上「Cookies」方式 3）；或改贴该 UP 主的合集 / 系列链接（另一组接口，通常不受影响）；或逐个粘贴视频链接。**实测（2026-12-31，本机代理出口）：同一 IP 同一时刻，匿名请求 `arc/search` 返回 HTTP 412（`request was banned`）；用 `login_check.py --login` 扫码登录后带同一 cookies 重试，nav `isLogin=true`，同一接口成功返回 UP 主 517327498 的 `total=507` 与第 1 页 30 条视频——登录态确实能解除该 IP 的投稿列表风控。**
 - `--cookies-from-browser <browser>` 的实现：调用 `yt-dlp --cookies-from-browser <browser> --cookies <临时文件> --simulate --skip-download "notaurl"`，yt-dlp 退出时自动写出 Netscape cookies 文件（不发起网络请求），脚本再读出 `.bilibili.com` 的 cookie 作为 `Cookie` 头；找不到 `SESSDATA` 会明确报错。
 - 其它实现细节：`seasons_archives_list` 虽然要传 `mid`，服务端实际只按 `season_id` 取数；`x/series/archives` 要求 `mid` 与系列归属一致（不匹配时 `page.total=0`）；`/lists/<id>` 带错 `type` 会查错接口，用不带 `type` 的链接让脚本自动判断即可。总览链接的请求数约为「列表数 × 每个列表的页数」，列表很多时先看 `warnings[]`。
 
