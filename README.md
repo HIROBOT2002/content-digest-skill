@@ -109,7 +109,7 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 | `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 所在网络访问 B站 / 小红书受限时由运行环境提供，`yt-dlp` 与脚本均会读取 |
 | `HF_ENDPOINT` / `HF_HOME` | 可选 | 模型下载的镜像与缓存目录，由使用方自行设置（项目不内置镜像）；模型已缓存时自动离线加载 |
 | `WHISPER_DISABLE_VAD=1` | 可选 | 强制关闭 VAD（默认开启；VAD 滤掉全部语音或 onnxruntime 不可用时自动关闭重试） |
-| Cookies（B站 / 小红书） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 也支持 `--cookie "SESSDATA=..."`）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
+| Cookies（B站 / 小红书） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 也支持 `--cookie "SESSDATA=..."`；`login_check.py` 可导入扩展导出的 cookies.txt / JSON、校验登录态并实测投稿列表接口）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
 | 工具映射 | 目标 agent 适配 | 「查看关键帧 / 读取图片 / 展示文件」由目标 agent 的文件读取、多模态读图与文件输出能力完成；读不了图时明确说明 |
 | 工作区写权限 | 目标环境允许 | 临时文件写 `.content-digest/<内容ID>/`，笔记写 `./<UP 主或作者>/<yyyymmdd>-<标题简述>.md`（均相对当前工作目录） |
 
@@ -138,6 +138,9 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 # 1c. 批量并发准备：展开 → 并发抓字幕 / 提取文本 / 下载音频 → transcribe_jobs（--workers 默认 3，上限 8；--skip-audio 只给 verdict）
 python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
 #     也可接 expand_links.py 的输出：python scripts/batch_prepare.py --links links.json
+
+# 1d. 导入 B站 cookies（Netscape / 扩展 JSON）→ 校验登录态 → 实测投稿列表接口（不带 cookie 参数时默认读 assets/cookies/bilibili.txt）
+python scripts/login_check.py --cookies "cookies.txt" --test-space 517327498
 
 # 2. 提文本（带时间戳，返回覆盖率）
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
@@ -185,6 +188,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── xhs_note.py              # 小红书图文抓取：正文、元信息、图片（纯标准库）
 │   ├── expand_links.py          # B站 UP 主 / 合集 / 系列链接 → 视频链接列表（纯标准库）
 │   ├── batch_prepare.py         # 批量并发准备：抓字幕 / 提取文本 / 下载音频 → transcribe_jobs
+│   ├── login_check.py           # B站 cookies 导入 / 登录态校验 / 投稿列表接口实测
 │   ├── extract_subtitles.py     # 字幕（SRT/VTT/JSON）→ 带时间戳文本 + 覆盖率
 │   ├── transcribe.py            # 本地 Whisper 转写（批推理 + 共享模型多线程并发）
 │   ├── run_local.py             # 跨平台本地转写启动器

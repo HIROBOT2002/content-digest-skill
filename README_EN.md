@@ -109,7 +109,7 @@ This project ships no private configuration. The following are provided by the t
 | `HTTPS_PROXY` / `HTTP_PROXY` | Optional | Provided by the runtime when access to Bilibili / Xiaohongshu is restricted; read by `yt-dlp` and the scripts |
 | `HF_ENDPOINT` / `HF_HOME` | Optional | Model download mirror and cache directory, set by the user as needed (no mirror built in); cached models load offline automatically |
 | `WHISPER_DISABLE_VAD=1` | Optional | Force VAD off (on by default; automatically disabled and retried when VAD filters out all speech or onnxruntime is unavailable) |
-| Cookies (Bilibili / Xiaohongshu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` also accepts `--cookie "SESSDATA=..."`); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`. Sensitive credentials — never commit them (`.gitignore` already ignores `assets/cookies/`) |
+| Cookies (Bilibili / Xiaohongshu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` also accepts `--cookie "SESSDATA=..."`; `login_check.py` imports extension-exported cookies.txt / JSON, verifies the login state, and probes the uploader-list API); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`. Sensitive credentials — never commit them (`.gitignore` already ignores `assets/cookies/`) |
 | Tool mapping | Target-agent adaptation | "View key frames / read images / present files" are done with the agent's own file-reading, multimodal image-reading, and file-output capabilities; state clearly when images cannot be read |
 | Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md` (both relative to the current working directory) |
 
@@ -138,6 +138,9 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 # 1c. Concurrent batch prep: expand → fetch subtitles / extract text / download audio → transcribe_jobs (--workers defaults to 3, max 8; --skip-audio gives verdicts only)
 python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
 #     or feed the expand_links.py output: python scripts/batch_prepare.py --links links.json
+
+# 1d. Import Bilibili cookies (Netscape / extension JSON) → verify login → probe the uploader-list API (defaults to assets/cookies/bilibili.txt when no cookie flag is given)
+python scripts/login_check.py --cookies "cookies.txt" --test-space 517327498
 
 # 2. Extract text (with timestamps and coverage report)
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
@@ -185,6 +188,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── xhs_note.py              # Xiaohongshu post scraper: text, metadata, images (stdlib only)
 │   ├── expand_links.py          # Bilibili uploader / collection / series link → video list (stdlib only)
 │   ├── batch_prepare.py         # concurrent batch prep: subtitles / text / audio → transcribe_jobs
+│   ├── login_check.py           # Bilibili cookies import / login check / uploader-list API probe
 │   ├── extract_subtitles.py     # subtitles (SRT/VTT/JSON) → timestamped text + coverage
 │   ├── transcribe.py            # local Whisper transcription (batched inference + shared-model job threads)
 │   ├── run_local.py             # cross-platform local transcription launcher

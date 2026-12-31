@@ -78,7 +78,7 @@ python scripts/batch_prepare.py --links links.json --workers 3
 - `videos[]`：`index`、`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`；总览链接（`/lists`）的每条视频还带 `from`（所属合集/系列）以及顶层 `lists[]` 列表。`videos[].url` 就是后续步骤的 `CONTENT_URL`；`bvid` 可直接用作 `$WORK=".content-digest/<bvid>"`。
 - 排序与截取：默认按发布时间从旧到新（`--order asc`）；只要最新几条用 `--order desc --limit N`；`--limit N` 取排序后的前 N 个。
 - **规模先确认**：`count` 很大（例如 >10）时先把条数、总时长（`sum(duration)`）和标题列表告诉用户，确认是全部处理还是先用 `--limit` 取一部分，不要不问就开跑几小时的转写。
-- **风控**：合集 / 系列 / 总览接口不需要登录；**UP 主投稿列表**接口（`x/space/wbi/arc/search`）容易触发 B站风控（`code -352` / HTTP `412`），常见于机房或代理 IP、短时间多次请求。遇到时**不要连续重试**：加 `--cookies-from-browser chrome`（或 `--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）用登录态重试；仍失败就如实告知，并建议改用该 UP 主的合集 / 系列链接，或逐个粘贴视频链接。
+- **风控**：合集 / 系列 / 总览接口不需要登录；**UP 主投稿列表**接口（`x/space/wbi/arc/search`）容易触发 B站风控（`code -352` / HTTP `412`），常见于机房或代理 IP、短时间多次请求。遇到时**不要连续重试**：加 `--cookies-from-browser chrome`（或 `--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）用登录态重试；仍失败就如实告知，并建议改用该 UP 主的合集 / 系列链接，或逐个粘贴视频链接。登录态是否真的放行，先用 `python scripts/login_check.py --cookies <cookies.txt> --test-space <mid>` 验证（一次导入 cookies + nav 校验 + 投稿接口第 1 页实测），不要反复盲试。
 
 `batch_prepare.py` 输出 JSON（每个视频用独立目录 `<work-root>/<bvid>/`，默认 `.content-digest/`）：
 
@@ -333,7 +333,7 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 | 缺 `ffmpeg` | 字幕照常拿（保留 vtt）；`bestaudio` 仍能下音频，faster-whisper 仍能转写；只有抽帧、srt 转换不可用 |
 | 缺 `ffprobe` | 抽帧前算不出时长，脚本会直接报错；改用 `--interval` 固定间隔或提示装 ffmpeg |
 | B站要先登录 | 加 `--cookies-from-browser chrome`；仍失败则提示用户导出 cookies 文件并用 `--cookies` 传入 |
-| UP 主投稿列表返回 `-352` / HTTP `412` | 触发 B站风控：不要连续重试；加 `--cookies-from-browser chrome`（或 `--cookies` / `--cookie`）用登录态重试；仍失败如实告知，改用该 UP 主的合集 / 系列链接或逐个粘贴视频链接 |
+| UP 主投稿列表返回 `-352` / HTTP `412` | 触发 B站风控：不要连续重试；加 `--cookies-from-browser chrome`（或 `--cookies` / `--cookie`）用登录态重试；可用 `scripts/login_check.py --cookies <cookies.txt> --test-space <mid>` 一次导入 cookies、校验登录态并实测投稿接口；仍失败如实告知，改用该 UP 主的合集 / 系列链接或逐个粘贴视频链接 |
 | 输入的是 UP 主空间 / 合集 / 系列链接 | 先 `expand_links.py` 展开（或直接 `batch_prepare.py --url` 展开并并发准备素材）；`download.py` 遇到聚合链接会报错并提示 |
 | 批量准备里个别视频失败 | `batch_prepare.py` 的 `videos[].error` 给出原因，其余视频照常继续；失败项按单个视频流程重试（补 cookies / 换网络），仍失败如实告知 |
 | 视频无法下载 | 校验 URL；提示更新 `yt-dlp`（`pip install -U yt-dlp`） |

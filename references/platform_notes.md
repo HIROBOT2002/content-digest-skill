@@ -30,6 +30,16 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 2. 存到任意安全位置（例如 `<技能目录>/assets/cookies/bilibili.txt`，该目录已被 `.gitignore` 忽略），不要把 cookies 提交到版本库。
 3. 调用时加 `--cookies "<cookies 文件的绝对路径>"`。
 
+方式 3，用 `scripts/login_check.py` 一次导入并验证（配合扩展导出的 cookies.txt / JSON）：
+
+```bash
+python scripts/login_check.py --cookies "C:/path/bilibili-cookies.txt" --test-space 517327498 --compare-anonymous
+```
+
+- 支持 Netscape `cookies.txt`、扩展导出的 JSON（EditThisCookie / Cookie-Editor）和 Cookie 头文本；只保留 `bilibili.com` 域，规范化保存到 `<技能目录>/assets/cookies/bilibili.txt`（`--save` 可改、`--no-save` 关闭）；不带任何 cookie 参数时默认读取该文件。
+- 先调 `x/web-interface/nav` 报告 `isLogin / uname / mid`，再实测投稿列表接口（`--test-space` 支持 mid 或空间链接，默认只取第 1 页以免多请求触发风控；`--compare-anonymous` 同时测匿名做对比）；输出 JSON 只列 cookie 字段名，不含值；退出码 0 = 登录态有效且（若要求）实测通过。
+- **为什么不用 `--cookies-from-browser`**：Windows 上 Chrome/Edge 运行时独占锁定 cookies 数据库（yt-dlp 报 `Could not copy Chrome cookie database`）；即使读到库，新版 Chrome/Edge 的 cookies 是 v20 应用绑定加密，yt-dlp 报 `Failed to decrypt with DPAPI`（yt-dlp issue #10927）。这两种情况都改用扩展导出 cookies.txt 再走方式 3；Firefox 等未用应用绑定加密的浏览器仍可直接 `--cookies-from-browser`。
+
 ### UP 主投稿 / 合集 / 系列（expand_links.py）
 
 `download.py` 只处理单个视频；UP 主空间、合集、系列链接先用 `scripts/expand_links.py` 展开成视频列表（纯标准库，JSON 输出），再用 `videos[].url` 逐个走后续流程（单个视频用 `download.py`，整批用下方 `batch_prepare.py` 并发准备）：
@@ -48,7 +58,7 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 | `/favlist?fid=`、`/dynamic` 等空间子页面 | 拒绝 | 提示改用投稿 / 合集 / 系列链接或逐个粘贴视频链接 |
 
 - 输出：`source`（`kind`、`mid`、`id`、`name`、`uploader`、`total`）、`count`、`total`、`truncated`、`warnings[]`、`videos[]`（`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`）；总览链接额外带 `lists[]` 与每条视频的 `from`。按发布时间排序：默认 `--order asc`（旧→新），`--order desc` 新→旧，`--limit N` 取排序后的前 N 个。
-- **UP 主投稿的风控**：`x/space/wbi/arc/search` 对机房 / 代理 IP 与请求频率很敏感，匿名请求常返回 `code -352（风控校验失败）` 或 `HTTP 412`。实测确认 WBI 签名本身无误（错误码不是 -403）：带匿名 buvid3/buvid4、加 `dm_*` 指纹参数、换 curl 请求结果相同，属 IP 层风控。处理：不要连续重试；用登录态重试（`--cookies-from-browser chrome`、`--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）；或改贴该 UP 主的合集 / 系列链接（另一组接口，通常不受影响）；或逐个粘贴视频链接。
+- **UP 主投稿的风控**：`x/space/wbi/arc/search` 对机房 / 代理 IP 与请求频率很敏感，匿名请求常返回 `code -352（风控校验失败）` 或 `HTTP 412`。实测确认 WBI 签名本身无误（错误码不是 -403）：带匿名 buvid3/buvid4、加 `dm_*` 指纹参数、换 curl 请求结果相同，属 IP 层风控。处理：不要连续重试；用登录态重试（`--cookies-from-browser chrome`、`--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）；登录态是否生效用 `scripts/login_check.py --cookies <path> --test-space <mid>` 一测便知（见上「Cookies」方式 3）；或改贴该 UP 主的合集 / 系列链接（另一组接口，通常不受影响）；或逐个粘贴视频链接。
 - `--cookies-from-browser <browser>` 的实现：调用 `yt-dlp --cookies-from-browser <browser> --cookies <临时文件> --simulate --skip-download "notaurl"`，yt-dlp 退出时自动写出 Netscape cookies 文件（不发起网络请求），脚本再读出 `.bilibili.com` 的 cookie 作为 `Cookie` 头；找不到 `SESSDATA` 会明确报错。
 - 其它实现细节：`seasons_archives_list` 虽然要传 `mid`，服务端实际只按 `season_id` 取数；`x/series/archives` 要求 `mid` 与系列归属一致（不匹配时 `page.total=0`）；`/lists/<id>` 带错 `type` 会查错接口，用不带 `type` 的链接让脚本自动判断即可。总览链接的请求数约为「列表数 × 每个列表的页数」，列表很多时先看 `warnings[]`。
 
@@ -86,6 +96,7 @@ python scripts/batch_prepare.py --links links.json --skip-audio
 | 需要登录 | 加 `--cookies-from-browser chrome` |
 | `download.py` 报"这是 B站的…链接，不是单个视频" | 先用 `expand_links.py` 展开为视频链接，或用 `batch_prepare.py --url` 展开并并发准备素材 |
 | `expand_links.py` 报 `-352` / HTTP `412` | UP 主投稿列表被风控：不要连续重试；加 cookies 登录态重试；或改贴合集 / 系列链接 |
+| `--cookies-from-browser` 报 `Could not copy Chrome cookie database` / `Failed to decrypt with DPAPI` | Chrome/Edge 运行中锁库，或新版 v20 应用绑定加密：先退出浏览器重试；仍失败改用扩展导出 cookies.txt，再 `python scripts/login_check.py --cookies <path> --test-space <mid>` |
 | 一批视频逐个处理太慢 | 用 `batch_prepare.py --url/--links` 并发抓字幕与音频，再用 `transcribe_jobs[]` 一次批量转写（见上）；抽帧仍逐视频 |
 | `batch_prepare.py` 个别条目 `error` / `audio_error` | 其余条目不受影响；按单个视频流程重试（先看 `videos[].error`：风控补 cookies、换网络或升级 yt-dlp） |
 | 下载很慢 | B站限流，减少重试频率，或只取字幕 |

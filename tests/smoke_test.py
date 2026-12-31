@@ -236,7 +236,7 @@ def test_setup_check():
 
 def test_cli_help():
     scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py",
-               "xhs_note.py", "expand_links.py", "batch_prepare.py"]
+               "xhs_note.py", "expand_links.py", "batch_prepare.py", "login_check.py"]
     bad = []
     for name in scripts:
         proc = run([sys.executable, SCRIPTS / name, "--help"])
@@ -1244,6 +1244,165 @@ def test_batch_prepare():
               "rc={0}/{1}/{2}".format(proc_bad.returncode, proc_missing.returncode, proc_cookies.returncode))
 
 
+def test_login_check():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import login_check
+    except Exception as exc:  # noqa: BLE001
+        check("login_check 可导入", False, "{0}: {1}".format(type(exc).__name__, exc))
+        return
+
+    # 1) 三种 cookies 输入格式 + 规范化保存（只保留 B站域）
+    netscape_text = (
+        "# Netscape HTTP Cookie File\n"
+        ".bilibili.com\tTRUE\t/\tFALSE\t0\tSESSDATA\tSECRET_SESS_1\n"
+        "#HttpOnly_.bilibili.com\tTRUE\t/\tTRUE\t0\tbili_jct\tSECRET_JCT_2\n"
+        ".example.com\tTRUE\t/\tFALSE\t0\tother\tNOPE\n"
+    )
+    json_text = json.dumps([
+        {"name": "SESSDATA", "value": "SECRET_SESS_1", "domain": ".bilibili.com", "path": "/",
+         "secure": True, "expirationDate": 1900000000},
+        {"name": "DedeUserID", "value": "SECRET_UID_3", "domain": ".bilibili.com"},
+        {"name": "x", "value": "y", "domain": ".example.com"},
+    ])
+    header_text = "Cookie: SESSDATA=SECRET_SESS_1; bili_jct=SECRET_JCT_2"
+    n_items = login_check.parse_cookies_text(netscape_text, "netscape")
+    j_items = login_check.parse_cookies_text(json_text, "json")
+    h_items = login_check.parse_cookies_text(header_text, "header")
+    bad_errs = []
+    for text in ("", "# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tFALSE\t0\ta\tb\n", "not a cookie"):
+        try:
+            login_check.parse_cookies_text(text, "bad")
+            bad_errs.append("")
+        except ValueError as exc:
+            bad_errs.append(str(exc))
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        saved = tmp / "assets" / "cookies" / "bilibili.txt"
+        saved_to = login_check.save_netscape(str(saved), n_items)
+        saved_text = saved.read_text(encoding="utf-8") if saved.is_file() else ""
+        reloaded = login_check.parse_cookies_text(saved_text, "reload")
+    parse_save_ok = (
+        login_check.cookie_header(n_items) == "SESSDATA=SECRET_SESS_1; bili_jct=SECRET_JCT_2"
+        and login_check.cookie_header(j_items) == "SESSDATA=SECRET_SESS_1; DedeUserID=SECRET_UID_3"
+        and login_check.cookie_header(h_items) == "SESSDATA=SECRET_SESS_1; bili_jct=SECRET_JCT_2"
+        and [i["name"] for i in n_items] == ["SESSDATA", "bili_jct"]
+        and [i["name"] for i in j_items] == ["SESSDATA", "DedeUserID"]
+        and "内容为空" in bad_errs[0]
+        and "没有解析到 B站 cookies" in bad_errs[1]
+        and "没有解析到 B站 cookies" in bad_errs[2]
+        and saved_to == str(saved)
+        and saved_text.startswith("# Netscape HTTP Cookie File")
+        and ".bilibili.com\tTRUE\t/\tFALSE\t0\tSESSDATA\tSECRET_SESS_1" in saved_text
+        and ".example.com" not in saved_text and "NOPE" not in saved_text
+        and [i["name"] for i in reloaded] == ["SESSDATA", "bili_jct"]
+    )
+    check("login_check 解析 cookies：Netscape / 扩展 JSON / Cookie 头；规范化保存只保留 B站域",
+          parse_save_ok, "bad_rejected={0}/3".format(len([e for e in bad_errs if e])))
+
+    # 2) 登录态校验 nav + 投稿接口实测（离线 mock）；3) CLI 端到端
+    orig_http = login_check.expand_links._http_get_json
+
+    def fake_http(url, headers=None, timeout=None):
+        cookie = (headers or {}).get("Cookie", "")
+        path = urllib.parse.urlparse(url).path
+        if path.endswith("/x/web-interface/nav"):
+            wbi = {
+                "img_url": "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+                "sub_url": "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}
+            if "SESSDATA=SECRET_SESS_1" in cookie:
+                return {"code": 0, "data": {
+                    "isLogin": True, "uname": "测试用户", "mid": 12345, "wbi_img": wbi}}
+            # 真实接口未登录时 code=-101 但 data 里仍有 wbi_img
+            return {"code": -101, "message": "账号未登录",
+                    "data": {"isLogin": False, "wbi_img": wbi}}
+        if path.endswith("/x/frontend/finger/spi"):
+            return {"code": 0, "data": {"b_3": "b3", "b_4": "b4"}}
+        if path.endswith("/x/space/wbi/arc/search"):
+            if "SESSDATA=SECRET_SESS_1" in cookie:
+                return {"code": 0, "data": {"page": {"count": 2, "ps": 30, "pn": 1}, "list": {"vlist": [
+                    {"bvid": "BVlogin0001", "aid": 1, "title": "登录后视频A", "created": 1700000000,
+                     "length": "01:02:03", "author": "测试UP", "meta": {}},
+                    {"bvid": "BVlogin0002", "aid": 2, "title": "登录后视频B", "created": 1700000100,
+                     "length": "00:10", "author": "测试UP", "meta": {}},
+                ]}}}
+            return {"code": -352, "message": "风控校验失败"}
+        if path.endswith("/x/web-interface/card"):
+            return {"code": 0, "data": {"card": {"name": "测试UP"}}}
+        raise AssertionError("unexpected url: " + url)
+
+    login_check.expand_links._http_get_json = fake_http
+    try:
+        login_ok = login_check.check_login("SESSDATA=SECRET_SESS_1; bili_jct=SECRET_JCT_2")
+        login_bad = login_check.check_login("foo=bar")
+        probe_ok = login_check.probe_space("123", "SESSDATA=SECRET_SESS_1; bili_jct=SECRET_JCT_2", pages=1)
+        probe_anon = login_check.probe_space("123", "", pages=1)
+        with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+            tmp = Path(tmp)
+            export_json = tmp / "exported.json"
+            export_json.write_text(json_text, encoding="utf-8")
+            save_path = tmp / "saved" / "bilibili.txt"
+            buf_ok = io.StringIO()
+            with contextlib.redirect_stdout(buf_ok):
+                rc_ok = login_check.main(["--cookies", str(export_json), "--test-space", "123",
+                                          "--compare-anonymous", "--save", str(save_path)])
+            out_ok = json.loads(buf_ok.getvalue())
+            saved_text = save_path.read_text(encoding="utf-8") if save_path.is_file() else ""
+            buf_bad = io.StringIO()
+            with contextlib.redirect_stdout(buf_bad):
+                rc_bad = login_check.main(["--cookie", "foo=bar", "--test-space",
+                                           "https://space.bilibili.com/123/video", "--no-save"])
+            out_bad = json.loads(buf_bad.getvalue())
+            proc_missing = run([sys.executable, SCRIPTS / "login_check.py", "--cookies", tmp / "nope.txt"])
+            try:
+                out_missing = parse_json_stdout(proc_missing.stdout)
+            except ValueError:
+                out_missing = {}
+    finally:
+        login_check.expand_links._http_get_json = orig_http
+
+    mock_ok = (
+        login_ok.get("ok") is True and login_ok.get("is_login") is True
+        and login_ok.get("uname") == "测试用户" and login_ok.get("mid") == 12345
+        and login_bad.get("ok") is False and login_bad.get("is_login") is False
+        and login_bad.get("code") == -101
+        and probe_ok.get("ok") is True and probe_ok.get("total") == 2
+        and probe_ok.get("videos_fetched") == 2 and probe_ok.get("uploader") == "测试UP"
+        and probe_ok["sample"][0]["bvid"] == "BVlogin0001"
+        and probe_anon.get("ok") is False and probe_anon.get("code") == -352
+        and "--cookies" in str(probe_anon.get("hint"))
+    )
+    check("login_check 登录态校验 nav（isLogin / uname / mid）与投稿接口实测（有登录态成功；匿名 -352）",
+          mock_ok, "login_ok={0} probe_ok={1} anon_code={2}".format(
+              login_ok.get("ok"), probe_ok.get("ok"), probe_anon.get("code")))
+
+    dump_ok = json.dumps(out_ok, ensure_ascii=False)
+    dump_bad = json.dumps(out_bad, ensure_ascii=False)
+    cli_ok = (
+        rc_ok == 0 and out_ok.get("success") is True
+        and out_ok.get("cookie_source") == "file"
+        and out_ok.get("has_sessdata") is True and out_ok.get("has_dedeuserid") is True
+        and out_ok.get("has_bili_jct") is False
+        and out_ok.get("cookie_names") == ["DedeUserID", "SESSDATA"]
+        and out_ok.get("saved_to") == str(save_path)
+        and "SECRET_SESS_1" in saved_text and "SECRET_UID_3" in saved_text
+        and "SECRET_" not in dump_ok
+        and out_ok.get("space_probe", {}).get("ok") is True
+        and out_ok.get("space_probe", {}).get("videos_fetched") == 2
+        and out_ok.get("anonymous_probe", {}).get("ok") is False
+        and out_ok.get("anonymous_probe", {}).get("code") == -352
+        and rc_bad == 1 and out_bad.get("success") is False
+        and out_bad.get("saved_to") is None
+        and out_bad.get("login", {}).get("is_login") is False
+        and out_bad.get("space_probe", {}).get("skipped") is True
+        and "foo=bar" not in dump_bad
+        and proc_missing.returncode == 1 and out_missing.get("success") is False
+        and "cookies 文件不存在" in str(out_missing.get("error"))
+    )
+    check("login_check CLI：导入 JSON → 校验 → 实测 → 保存；无效登录态跳过实测；输出不含 cookie 值；缺文件报错",
+          cli_ok, "rc_ok={0} rc_bad={1} saved={2}".format(rc_ok, rc_bad, bool(saved_text)))
+
+
 def test_transcribe_batch_and_thread_cap():
     sys.path.insert(0, str(SCRIPTS))
     try:
@@ -1656,7 +1815,7 @@ def main():
                  test_setup_check, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
                  test_xhs_note, test_download_commands_and_cookies, test_expand_links,
-                 test_batch_prepare,
+                 test_batch_prepare, test_login_check,
                  test_transcribe_batch_and_thread_cap, test_transcribe_many_offline,
                  test_note_path, test_extract_frames):
         try:
