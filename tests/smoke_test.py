@@ -291,17 +291,37 @@ def test_no_youtube_residue():
     check("仓库（除测试外）无 YouTube 残留", not hits, str(hits) if hits else "clean")
 
 
+def _template_blocks(text):
+    """取出文中全部 ```markdown 代码块（第 1 个为普通模板，第 2 个为知识密集型 K 类模板）。"""
+    return [m.group(1).strip() for m in re.finditer(r"```markdown\s*\n(.*?)```", text, re.DOTALL)]
+
+
 def _template_block(text):
-    match = re.search(r"```markdown\s*\n(.*?)```", text, re.DOTALL)
-    return match.group(1).strip() if match else ""
+    blocks = _template_blocks(text)
+    return blocks[0] if blocks else ""
+
+
+def _k_rules_block(text):
+    """K 类规则段：K 配额表头到「写作要求：」（若存在）之前，用于校验两份文档逐字一致。"""
+    start = text.find("| 档 | 视频时长 / 图文张数 | 速览 |")
+    if start == -1:
+        return ""
+    end = text.find("写作要求：", start)
+    if end == -1:
+        end = len(text)
+    return text[start:end].strip()
 
 
 def test_note_template():
     skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     tpl_path = ROOT / "references" / "note_template.md"
     tpl_text = tpl_path.read_text(encoding="utf-8") if tpl_path.is_file() else ""
-    block_skill = _template_block(skill_text)
-    block_tpl = _template_block(tpl_text)
+    blocks_skill = _template_blocks(skill_text)
+    blocks_tpl = _template_blocks(tpl_text)
+    block_skill = blocks_skill[0] if blocks_skill else ""
+    block_tpl = blocks_tpl[0] if blocks_tpl else ""
+    k_skill = blocks_skill[1] if len(blocks_skill) > 1 else ""
+    k_tpl = blocks_tpl[1] if len(blocks_tpl) > 1 else ""
     must_have = [
         "# <原标题（去话题标签，不改写）>",
         "> <一句话结论：判断句，≤60 字，带对象或条件>",
@@ -312,6 +332,18 @@ def test_note_template():
         "- **素材与存疑**：",
         "- **生成**：content-digest · 定档 <S/M/L/XL>",
     ]
+    k_must_have = [
+        "`#领域/主题` `#知识密集` ｜ 关联：<>",
+        "## 速览",
+        "## 知识清单",
+        "### <主题 / 章节",
+        "1. **<题目 / 术语（照原文，不改写；原文有编号就保留）>**",
+        "   - 答案：<结论先行，≤80 字；多要点用 ①②③，每点 ≤30 字>",
+        "   - 条件 / 易错：<适用条件、边界、反例、易错点；没有就删掉本行>",
+        "   - 补充：<例子、推导、出处（[mm:ss] / 图 N）；没有就删掉本行>",
+        "- **收录核对**：原文题目 / 知识点 <M> 条，收录 <N> 条；",
+        "- **生成**：content-digest · 定档 K-<S/M/L/XL>（<视频 N min 或 图文 N 图> · 知识密集 · <N> 条）",
+    ]
     rules = [
         "| S | ≤5 min / 1–3 图 | 3 条 | 1–2 节 · 合计 ≤300 字 | 550 字 | 1.5 分钟 |",
         "| M | 5–20 min / 4–9 图 | 3–4 条 | 2–3 节 · 合计 ≤300→600 字 | 900 字 | 3 分钟 |",
@@ -321,18 +353,33 @@ def test_note_template():
         "**取档**：", "**原样引用**：", "**步骤、命令、代码**：",
         "**超额处理**：", "**减少字数的优先级**：", "**留空规则**：",
     ]
+    k_rules = [
+        "| K-S | ≤5 min / 1–3 图 | 2–3 条 | ≤5 条 | 答案 ≤80 字；整条 ≤200 字 | 2 分钟 |",
+        "| K-M | 5–20 min / 4–9 图 | 3–4 条 | ≤15 条 | 同上 | 5 分钟 |",
+        "| K-L | 20–60 min / 10–18 图 | 3–5 条 | ≤35 条 | 同上 | 9 分钟 |",
+        "| K-XL | >60 min / >18 图 | 4–6 条 | 不限（按章节分节） | 同上 | 按条目 |",
+        "**分类（知识密集型 K）**：", "**K 类配额**：", "**K 类定档写法**：",
+        "**K 类超额处理**：", "**K 类收录核对**：", "**K 类减字优先级**：", "**K 类沿用与留空**：",
+    ]
+    k_rules_skill = _k_rules_block(skill_text)
+    k_rules_tpl = _k_rules_block(tpl_text)
     ok = (
         tpl_path.is_file()
+        and len(blocks_skill) == 2 and len(blocks_tpl) == 2
         and bool(block_skill) and block_skill == block_tpl
+        and bool(k_skill) and k_skill == k_tpl
         and all(m in block_skill for m in must_have)
-        and all(r in skill_text for r in rules)
-        and all(r in tpl_text for r in rules)
+        and all(m in k_skill for m in k_must_have)
+        and bool(k_rules_skill) and k_rules_skill == k_rules_tpl
+        and all(r in skill_text for r in rules + k_rules)
+        and all(r in tpl_text for r in rules + k_rules)
         and "references/note_template.md" in skill_text
     )
     check(
-        "笔记模板与定档规则：SKILL.md 与 references/note_template.md 一致且要素齐全",
+        "笔记模板与定档规则：普通模板 + 知识密集型 K 模板 / 条目配额在 SKILL.md 与 references/note_template.md 一致且要素齐全",
         ok,
-        "{0} chars template, {1} rules".format(len(block_skill), len(rules)),
+        "{0} chars template, {1} chars K template, {2} rules, K rules equal={3}".format(
+            len(block_skill), len(k_skill), len(rules) + len(k_rules), k_rules_skill == k_rules_tpl),
     )
 
 

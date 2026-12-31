@@ -17,7 +17,7 @@ Turn Bilibili videos and Xiaohongshu posts into **consistent, quota-bounded, wor
 - **Local-only transcription**: `faster-whisper` (recommended) or `openai-whisper`; no online API or API key needed; batched inference on by default, and multi-video jobs share one loaded model across threads (auto by default, at most 3 threads)
 - **Key frames**: dual-track sampling (anchor floor + scene-change points) with real timestamps and coverage gaps, for visual analysis of charts, code, and step-by-step demos
 - **Xiaohongshu posts**: parses body text, author, publish time, and tags, then downloads all images in their original order (standard library only, no extra dependencies)
-- **Knowledge notes**: written to S/M/L/XL quota tiers; the body keeps only conclusions and elaboration, while source, material, and tier go in the closing "Appendix"
+- **Knowledge notes**: written to S/M/L/XL quota tiers; the body keeps only conclusions and elaboration, while source, material, and tier go in the closing "Appendix"; **knowledge-dense (K-type)** content (interview question banks, course lectures, knowledge-point summaries) switches to an "Overview + Knowledge List" template with per-entry quotas (title / answer / conditions / pitfalls as separate fields, every source item kept, no whole-note word cap, plus an "Item audit" line in the appendix)
 
 ### Note template and quota tiers
 
@@ -51,6 +51,8 @@ See [`references/note_template.md`](references/note_template.md) for the full te
 \* Full note = takeaway (≤60) + key points (≤50 each) + sections + action (≤40), excluding the appendix.
 
 File name: `yyyymmdd` is the content's publish date (`upload_date` / Xiaohongshu publish time); if missing, fall back to the digest date and mark "digest date" after the date in the appendix's "Source" line. The short title drops hashtags and punctuation; multiple notes from the same creator on the same day are told apart by their titles.
+
+**Knowledge-dense (K-type)**: content built from parallel questions or knowledge points — interview question banks, course lectures, knowledge-point summaries, term / command cheat sheets — is classified by purpose / structure / form (any primary signal, or two or more form signals). K-type notes drop the whole-note word cap and use per-entry quotas: every source item is kept (reference ranges: K-S ≤5, K-M ≤15, K-L ≤35, K-XL unlimited), length limits apply per entry (answer ≤80 characters, whole entry ≤200 characters), and the appendix adds an "Item audit" line (M items in source / N kept / reasons for any omission). Rules for ordinary opinion / interview / podcast content are unchanged. Full criteria and quotas: [`references/note_template.md`](references/note_template.md).
 
 ## Installation
 
