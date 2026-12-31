@@ -98,7 +98,10 @@ python scripts/run_local.py --input-dir "$WORK" --output "$WORK/transcript.txt" 
 - 如果报缺依赖且 `setup_check.py` 的 `local_whisper_python` 为空，提示用户 `pip install faster-whisper`，或用 `CONTENT_DIGEST_PYTHON` 指定已有环境。
 - 中文内容加 `--language zh` 提升准确率。模型体积与取舍：`tiny`≈75MB（快速预览，中文质量差）、`small`≈480MB（省显存，但 CPU 速度反而慢于 turbo）、`turbo`≈1.6GB（默认，质量最好，GPU float16 约 2–3GB 显存）。赶时间用 `turbo`；显存或内存吃紧才退 `small`。
 - 模型已缓存到本地缓存目录（默认 `~/.cache/huggingface`，可用 `HF_HOME` 修改）时自动离线加载、跳过联网校验；未缓存才联网下载。网络受限时由使用方自行设置 `HF_ENDPOINT`（镜像）或代理，脚本不内置任何镜像地址。
-- **默认 `--device auto`：有可用 CUDA 就用 GPU（float16），初始化或推理失败会自动回落 CPU**；要强制指定用 `--device cuda` / `--device cpu`。回落后 stderr 会打印一行提示。
+- **默认 `--device auto`：有可用 CUDA 就用 GPU（优先 float16，不支持时退 int8 / default），初始化或推理失败会自动回落 CPU**；要强制指定用 `--device cuda` / `--device cpu`。回落后 stderr 会打印一行提示。
+- **单条音频默认开批推理**：faster-whisper 用 `BatchedInferencePipeline` 把多个 30 秒窗口打包进 GPU（`--batch-size` 默认 8；传 `1` 关闭，逐段转写），长音频的 GPU 吞吐更高；版本过旧或批推理失败时自动回落逐段模式，无需改参数。
+- **多个视频可批量转写**：先分别 `download.py --audio` 到各自的 `$WORK`，再把 `--input-dir` / `--output` 成对重复传给 `run_local.py`。默认 `--workers 1`：单进程只加载一次模型、顺序转写多个音频（配合批推理已较高效）；需要重叠时可设 `--workers 2` 等（`0` = 自动用满上限）。并发数不会超过按空闲显存估算的上限（CPU、显存未知或模型尚未缓存时上限为 1），请求超限会自动限制并在 stderr 说明。注意：短音频/小模型下进程并行可能因模型重复加载与 GPU 争用反而不如单进程（实测 3×2 分钟 small 模型：顺序 12.6s，2 进程 21.0s），先用默认值，视频多且单个较长时再试并行。例：
+  `python scripts/run_local.py --input-dir ".content-digest/<id1>" --output ".content-digest/<id1>/transcript.txt" --input-dir ".content-digest/<id2>" --output ".content-digest/<id2>/transcript.txt" --model turbo --timestamps`
 - 转写失败或结果为空时，明确告诉用户"该视频无法转写"，不要伪造转录内容。
 
 ### 步骤 5：判断是否抽帧（仅视频）

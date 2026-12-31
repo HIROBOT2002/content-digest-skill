@@ -103,7 +103,9 @@ python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --
 | 默认 / 追求质量 | `run_local.py`（默认 `--model turbo`）；中文加 `--language zh` |
 | 没有系统 ffmpeg | `pip install faster-whisper`（PyAV 解码，不需要系统 ffmpeg） |
 | 首次试用、只想看个大概 | `--model tiny`（75MB，几秒下完） |
-| 有 N 卡 | 保持默认 `--device auto`：有可用 CUDA 用 GPU（float16），初始化/推理失败自动回落 CPU；只有强制 `--device cuda` 且缺 CUDA 运行库时才会报错（如 cublas / cudnn 相关库找不到） |
+| 有 N 卡 | 保持默认 `--device auto`：有可用 CUDA 用 GPU（优先 float16，不支持时退 int8 / default），初始化/推理失败自动回落 CPU；只有强制 `--device cuda` 且缺 CUDA 运行库时才会报错（如 cublas / cudnn 相关库找不到） |
+| 单条长音频 | 默认开批推理（`--batch-size 8`，把多个 30 秒窗口打包进 GPU）；显存紧张就调小，或 `--batch-size 1` 关闭。版本过旧/失败会自动回落逐段 |
+| 多条视频批量 | `--input-dir` / `--output` 成对重复传入；`--workers` 默认 `1`（单进程只加载一次模型顺序转写）。`2+`=多子进程并行，`0`=自动用满上限。并发上限 =（空闲显存 − 1 GB）÷ 单进程估算（turbo float16 约 2.6–2.9 GB：权重 1.7 GB + 运行时 0.9 GB + 批推理缓冲 0.3 GB）；CPU、显存未知（无 `nvidia-smi`）或模型未缓存时上限为 1，超限请求会自动限制。实测（RTX 4050 6GB，3×2 分钟，small 模型）：单进程 12.6s vs 2 进程 21.0s——短音频并行可能更慢（模型重复加载 + GPU 争用）；视频多、单个较长或显存充裕时再试 |
 
 模型首次使用会下载：`tiny`≈75MB、`small`≈480MB、`turbo`≈1.6GB，缓存在 `~/.cache/huggingface`（可用 `HF_HOME` 调整）。
 模型已缓存时脚本自动置 `HF_HUB_OFFLINE=1` 离线加载、跳过联网校验；未缓存才联网下载。需要镜像或代理时由使用方设置 `HF_ENDPOINT` / `HF_HUB_OFFLINE` / `HTTPS_PROXY`，本副本不内置任何镜像地址。
