@@ -2,6 +2,7 @@
 """下载视频字幕 / 音频 / 视频（B站，基于 yt-dlp），以及小红书图文笔记。
 
 仅支持 B站与小红书链接；其他链接直接返回「不支持的链接」。
+B站 UP 主空间 / 合集 / 系列等聚合链接不是单个视频，会返回错误并提示先用 expand_links.py 展开。
 
 四种模式：
   subs  （默认）只取元信息与字幕，不下载媒体；小红书链接为抓取图文笔记（正文 + 图片）
@@ -26,6 +27,7 @@ from utils import (  # noqa: E402
     find_subtitle_files,
     find_video_files,
     has_ffmpeg,
+    parse_bilibili_container,
 )
 
 BILIBILI_SUB_LANGS = "all,-danmaku"
@@ -88,6 +90,31 @@ def build_command(url, output_dir, mode, sub_langs=None,
     return cmd, platform
 
 
+def _container_error_payload(container, mode):
+    """B站聚合链接（UP 主空间 / 合集 / 系列）不是单个视频：拒绝下载并指向 expand_links.py。"""
+    kind = container.get("kind")
+    if kind == "favlist":
+        error = "这是 B站收藏夹链接，暂不支持批量展开"
+        hint = "请改用 UP 主投稿 / 合集 / 系列链接，或逐个粘贴视频链接"
+    elif kind == "unsupported":
+        error = "这是 B站空间页面链接（{0}），不是单个视频".format(container.get("page") or "未知页面")
+        hint = ("请改用 UP 主投稿（space.bilibili.com/<mid> 或 /video）、合集、系列，"
+                "或逐个粘贴视频链接")
+    else:
+        label = {
+            "space": "UP 主空间链接",
+            "season": "合集链接",
+            "series": "系列链接",
+            "list": "合集/系列链接",
+            "lists": "「合集与系列」总览链接",
+        }.get(kind, "聚合链接")
+        error = "这是 B站的{0}，不是单个视频".format(label)
+        hint = ('先用 scripts/expand_links.py 展开全部视频链接（videos[].url），'
+                '再逐个运行 download.py：python scripts/expand_links.py --url "<链接>"')
+    return {"success": False, "platform": "bilibili", "mode": mode,
+            "error": error, "hint": hint}
+
+
 def _download_xhs(url, output_dir, mode, **kwargs):
     """小红书分支：返回 payload 则直接结束；返回 None 表示继续走 yt-dlp（仅视频笔记的 audio/video）。"""
     import xhs_note
@@ -129,6 +156,9 @@ def download(url, output_dir, mode="subs", **kwargs):
         return {"success": False, "platform": platform, "mode": mode,
                 "error": UNSUPPORTED_URL_ERROR,
                 "hint": "请改用 B站视频或小红书笔记链接"}
+    container = parse_bilibili_container(url)
+    if container:
+        return _container_error_payload(container, mode)
     Path(output_dir).mkdir(parents=True, exist_ok=True)
 
     if platform == "xiaohongshu":

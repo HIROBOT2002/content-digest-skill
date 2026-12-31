@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sys
+import urllib.parse
 from pathlib import Path
 
 SUBTITLE_PATTERNS = ("*.srt", "*.vtt", "*.ass", "*.json")
@@ -43,6 +44,62 @@ def detect_video_platform(url: str) -> str:
     if "xiaohongshu.com" in url or "xhslink.com" in url:
         return "xiaohongshu"
     return "unknown"
+
+
+def parse_bilibili_container(url: str):
+    """识别 B站聚合链接（UP 主空间 / 合集 / 系列 / 合集与系列总览）。
+
+    返回 dict：{"kind", "mid", "id", ...}，不是 B站空间链接（含普通视频链接）时返回 None。
+    kind 取值：
+      space       UP 主投稿列表：space.bilibili.com/<mid>、/video、/upload/video
+      season      合集：space.bilibili.com/<mid>/lists/<season_id>?type=season
+                  旧版 /channel/collectiondetail?sid=<season_id>
+      series      系列：space.bilibili.com/<mid>/lists/<series_id>?type=series
+                  旧版 /channel/seriesdetail?sid=<series_id>
+      list        /lists/<id> 但没带 type（或 type 不是 season/series），需按 UP 主列表判断
+      lists       合集与系列总览：space.bilibili.com/<mid>/lists
+      favlist     收藏夹（暂不支持展开）
+      unsupported 空间下的其它子页面（page 字段给出页面名）
+    """
+    if detect_video_platform(url) != "bilibili":
+        return None
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if host != "space.bilibili.com":
+        return None
+    segments = [s for s in parsed.path.split("/") if s]
+    if not segments or not segments[0].isdigit():
+        return None
+    mid = segments[0]
+    rest = segments[1:]
+    query = urllib.parse.parse_qs(parsed.query)
+
+    if not rest or rest == ["video"] or rest == ["upload", "video"]:
+        return {"kind": "space", "mid": mid, "id": ""}
+
+    if rest == ["lists"]:
+        return {"kind": "lists", "mid": mid, "id": ""}
+
+    if len(rest) == 2 and rest[0] == "lists" and rest[1].isdigit():
+        list_id = rest[1]
+        list_type = (query.get("type") or [""])[0].lower()
+        if list_type == "series":
+            return {"kind": "series", "mid": mid, "id": list_id}
+        if list_type == "season":
+            return {"kind": "season", "mid": mid, "id": list_id}
+        return {"kind": "list", "mid": mid, "id": list_id}
+
+    if len(rest) == 2 and rest[0] == "channel" and rest[1] in ("collectiondetail", "seriesdetail"):
+        sid = (query.get("sid") or [""])[0]
+        if sid.isdigit():
+            kind = "season" if rest[1] == "collectiondetail" else "series"
+            return {"kind": kind, "mid": mid, "id": sid}
+        return {"kind": "unsupported", "mid": mid, "id": "", "page": rest[1]}
+
+    if rest[0] == "favlist":
+        return {"kind": "favlist", "mid": mid, "id": ""}
+
+    return {"kind": "unsupported", "mid": mid, "id": "", "page": rest[0]}
 
 
 def extract_video_id(url: str) -> str:

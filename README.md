@@ -12,6 +12,7 @@
 ## 能力
 
 - **平台**：B站视频、小红书图文笔记（视频笔记可先抓正文与封面，再取视频/音频）；其他平台链接直接拒绝
+- **B站聚合链接**：UP 主投稿（`space.bilibili.com/<mid>`）、合集、系列与「合集与系列」总览链接先展开为视频列表（含标题、时长、发布时间，可排序/截取），再逐个进入同一流程
 - **字幕优先**：官方字幕 → 平台自动字幕 → 本地 Whisper 转写
 - **转写仅本地**：`faster-whisper`（推荐）或 `openai-whisper`，无在线 API 或 API key；默认开批推理，多视频共享单模型多线程并发（默认自动，最多 3 线程）
 - **关键帧**：锚点保底 + 场景变化点双轨抽样，带真实时间戳与覆盖空档，用于图表、代码、操作步骤等画面分析
@@ -106,7 +107,7 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 | `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 所在网络访问 B站 / 小红书受限时由运行环境提供，`yt-dlp` 与脚本均会读取 |
 | `HF_ENDPOINT` / `HF_HOME` | 可选 | 模型下载的镜像与缓存目录，由使用方自行设置（项目不内置镜像）；模型已缓存时自动离线加载 |
 | `WHISPER_DISABLE_VAD=1` | 可选 | 强制关闭 VAD（默认开启；VAD 滤掉全部语音或 onnxruntime 不可用时自动关闭重试） |
-| Cookies（B站 / 小红书） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
+| Cookies（B站 / 小红书） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 也支持 `--cookie "SESSDATA=..."`）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
 | 工具映射 | 目标 agent 适配 | 「查看关键帧 / 读取图片 / 展示文件」由目标 agent 的文件读取、多模态读图与文件输出能力完成；读不了图时明确说明 |
 | 工作区写权限 | 目标环境允许 | 临时文件写 `.content-digest/<内容ID>/`，笔记写 `./<UP 主或作者>/<yyyymmdd>-<标题简述>.md`（均相对当前工作目录） |
 
@@ -118,6 +119,7 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 
 ```
 帮我归纳这个 B站教程的方法 https://www.bilibili.com/video/BVxxxxx
+把这个 UP 主合集里的视频都整理成笔记 https://space.bilibili.com/xxxx/lists/xxxx?type=season
 把这篇小红书整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx
 这个视频讲了什么？[URL]
 ```
@@ -127,6 +129,9 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 ```bash
 # 1. 视频：只拿字幕 + 元信息
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx"
+
+# 1b. 展开 B站 UP 主 / 合集 / 系列链接为视频列表（--order asc|desc，--limit N；投稿列表被风控时加 --cookies-from-browser chrome）
+python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season"
 
 # 2. 提文本（带时间戳，返回覆盖率）
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
@@ -172,6 +177,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── setup_check.py           # 依赖与能力检查
 │   ├── download.py              # 字幕 / 音频 / 视频（yt-dlp）+ 小红书分支
 │   ├── xhs_note.py              # 小红书图文抓取：正文、元信息、图片（纯标准库）
+│   ├── expand_links.py          # B站 UP 主 / 合集 / 系列链接 → 视频链接列表（纯标准库）
 │   ├── extract_subtitles.py     # 字幕（SRT/VTT/JSON）→ 带时间戳文本 + 覆盖率
 │   ├── transcribe.py            # 本地 Whisper 转写（批推理 + 共享模型多线程并发）
 │   ├── run_local.py             # 跨平台本地转写启动器
@@ -189,7 +195,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 - **命名统一**：`SKILL.md` 的 `name: content-digest`、环境变量前缀 `CONTENT_DIGEST_*`、默认临时目录 `.content-digest/` 与安装目录名一致（GitHub 仓库名为 `content-digest-skill`）
 - **只使用相对路径**：脚本与文档均相对技能目录引用（`scripts/...`、`references/...`），不依赖特定 agent 的路径占位符
 - **转写仅本地**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON` → 当前解释器 → `PATH` 上的 `python3`/`python`；无在线转写 API 或 API key
-- **依赖最小**：小红书图文抓取只用标准库（`urllib` 解析 `__INITIAL_STATE__` 并下载图片）；抽帧 MAE 计算为纯 Python，不依赖 numpy
+- **依赖最小**：小红书图文抓取与 B站聚合链接展开只用标准库（`urllib` 解析 `__INITIAL_STATE__`、调 B站接口并下载图片）；抽帧 MAE 计算为纯 Python，不依赖 numpy
 - **环境自决**：`ffmpeg` 位置、模型镜像与代理只由标准环境变量决定（`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`）；`setup_check.py` 只给通用安装提示；文档与 frontmatter 只用通用表述
 
 ## 来源与许可

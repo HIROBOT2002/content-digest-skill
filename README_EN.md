@@ -12,6 +12,7 @@ Turn Bilibili videos and Xiaohongshu posts into **consistent, quota-bounded, wor
 ## Features
 
 - **Platforms**: Bilibili videos and Xiaohongshu posts (for Xiaohongshu video posts, grab the text and cover first, then fetch the video/audio); links from any other platform are rejected outright
+- **Bilibili collections & spaces**: uploader space (`space.bilibili.com/<mid>`), collection, series, and "collections & series" overview links are first expanded into a video list (with title, duration, and publish date; sortable and sliceable), then fed into the same pipeline one by one
 - **Subtitles first**: official subtitles → platform auto-subtitles → local Whisper transcription
 - **Local-only transcription**: `faster-whisper` (recommended) or `openai-whisper`; no online API or API key needed; batched inference on by default, and multi-video jobs share one loaded model across threads (auto by default, at most 3 threads)
 - **Key frames**: dual-track sampling (anchor floor + scene-change points) with real timestamps and coverage gaps, for visual analysis of charts, code, and step-by-step demos
@@ -106,7 +107,7 @@ This project ships no private configuration. The following are provided by the t
 | `HTTPS_PROXY` / `HTTP_PROXY` | Optional | Provided by the runtime when access to Bilibili / Xiaohongshu is restricted; read by `yt-dlp` and the scripts |
 | `HF_ENDPOINT` / `HF_HOME` | Optional | Model download mirror and cache directory, set by the user as needed (no mirror built in); cached models load offline automatically |
 | `WHISPER_DISABLE_VAD=1` | Optional | Force VAD off (on by default; automatically disabled and retried when VAD filters out all speech or onnxruntime is unavailable) |
-| Cookies (Bilibili / Xiaohongshu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>`; Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`. Sensitive credentials — never commit them (`.gitignore` already ignores `assets/cookies/`) |
+| Cookies (Bilibili / Xiaohongshu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` also accepts `--cookie "SESSDATA=..."`); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`. Sensitive credentials — never commit them (`.gitignore` already ignores `assets/cookies/`) |
 | Tool mapping | Target-agent adaptation | "View key frames / read images / present files" are done with the agent's own file-reading, multimodal image-reading, and file-output capabilities; state clearly when images cannot be read |
 | Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md` (both relative to the current working directory) |
 
@@ -118,6 +119,7 @@ In any skill-capable agent, just give a link and a request; the agent follows th
 
 ```
 Summarize the method in this Bilibili tutorial https://www.bilibili.com/video/BVxxxxx
+Turn every video in this collection into notes https://space.bilibili.com/xxxx/lists/xxxx?type=season
 Turn this Xiaohongshu post into a note https://www.xiaohongshu.com/explore/xxxxxxxx
 What is this video about? [URL]
 ```
@@ -127,6 +129,9 @@ What is this video about? [URL]
 ```bash
 # 1. Video: fetch subtitles + metadata only
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx"
+
+# 1b. Expand a Bilibili uploader / collection / series link into a video list (--order asc|desc, --limit N; add --cookies-from-browser chrome if the upload list is rate-limited)
+python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season"
 
 # 2. Extract text (with timestamps and coverage report)
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
@@ -172,6 +177,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── setup_check.py           # dependency and capability check
 │   ├── download.py              # subtitles / audio / video (yt-dlp) + Xiaohongshu branch
 │   ├── xhs_note.py              # Xiaohongshu post scraper: text, metadata, images (stdlib only)
+│   ├── expand_links.py          # Bilibili uploader / collection / series link → video list (stdlib only)
 │   ├── extract_subtitles.py     # subtitles (SRT/VTT/JSON) → timestamped text + coverage
 │   ├── transcribe.py            # local Whisper transcription (batched inference + shared-model job threads)
 │   ├── run_local.py             # cross-platform local transcription launcher
@@ -189,7 +195,7 @@ Core functionality and layout stay the same, with everything tied to a specific 
 - **Unified naming**: `name: content-digest` in `SKILL.md`, the `CONTENT_DIGEST_*` env-var prefix, the default temp directory `.content-digest/`, and the install directory name all match (the GitHub repo is `content-digest-skill`)
 - **Relative paths only**: scripts and docs reference paths relative to the skill directory (`scripts/...`, `references/...`), with no agent-specific path placeholders
 - **Local transcription only**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` → current interpreter → `python3`/`python` on `PATH`; no online transcription API or API key
-- **Minimal dependencies**: Xiaohongshu scraping uses only the standard library (`urllib` to parse `__INITIAL_STATE__` and download images); frame-diff MAE is computed in pure Python without numpy
+- **Minimal dependencies**: Xiaohongshu scraping and Bilibili link expansion use only the standard library (`urllib` to parse `__INITIAL_STATE__`, call Bilibili APIs, and download images); frame-diff MAE is computed in pure Python without numpy
 - **Environment decides**: `ffmpeg` location, model mirrors, and proxies come only from standard environment variables (`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`); `setup_check.py` prints generic install hints only; docs and frontmatter use generic wording only
 
 ## Credits and license

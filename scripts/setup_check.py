@@ -143,6 +143,7 @@ def main():
         "capabilities": {
             "subtitles": bool(yt_dlp["installed"]),
             "xiaohongshu_note": True,
+            "bilibili_links": True,
             "audio_transcribe_local": bool(
                 yt_dlp["installed"] and (modules["faster_whisper"] or modules["whisper"] or venv_python)),
             "srt_conversion": bool(ffmpeg["installed"]),
@@ -158,6 +159,7 @@ def main():
         labels = {
             "subtitles": "字幕抓取",
             "xiaohongshu_note": "小红书图文抓取",
+            "bilibili_links": "UP 主/合集/系列链接展开",
             "audio_transcribe_local": "本地转写",
             "srt_conversion": "字幕转 srt",
             "frame_extraction": "关键帧抽取",

@@ -1,6 +1,6 @@
 # 平台与排障说明
 
-支持平台：B站（视频）与小红书（图文笔记 / 视频笔记）。其他平台的链接会被 `download.py` 拒绝（`不支持的链接`）。
+支持平台：B站（视频，以及 UP 主投稿 / 合集 / 系列等聚合链接）与小红书（图文笔记 / 视频笔记）。其他平台的链接会被 `download.py` 拒绝（`不支持的链接`）。
 
 ## B站（bilibili.com）
 
@@ -30,6 +30,28 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 2. 存到任意安全位置（例如 `<技能目录>/assets/cookies/bilibili.txt`，该目录已被 `.gitignore` 忽略），不要把 cookies 提交到版本库。
 3. 调用时加 `--cookies "<cookies 文件的绝对路径>"`。
 
+### UP 主投稿 / 合集 / 系列（expand_links.py）
+
+`download.py` 只处理单个视频；UP 主空间、合集、系列链接先用 `scripts/expand_links.py` 展开成视频列表（纯标准库，JSON 输出），再用 `videos[].url` 逐个走后续流程：
+
+```bash
+python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --order asc
+```
+
+| 链接形态 | kind | 用到的接口 |
+|---|---|---|
+| `space.bilibili.com/<mid>`、`/video`、`/upload/video` | `space` | `x/space/wbi/arc/search`（WBI 签名 + 匿名 buvid cookies） |
+| `…/lists/<season_id>?type=season`、`/channel/collectiondetail?sid=` | `season` | `x/polymer/web-space/seasons_archives_list`（30 条/页） |
+| `…/lists/<series_id>?type=series`、`/channel/seriesdetail?sid=` | `series` | `x/series/series` + `x/series/archives`（30 条/页） |
+| `…/lists`（总览） | `lists` | `x/polymer/web-space/seasons_series_list`（20 条/页）逐个展开 |
+| `…/lists/<id>` 没带 `type` | 自动判断 | 先查 `seasons_series_list` 判断是合集还是系列 |
+| `/favlist?fid=`、`/dynamic` 等空间子页面 | 拒绝 | 提示改用投稿 / 合集 / 系列链接或逐个粘贴视频链接 |
+
+- 输出：`source`（`kind`、`mid`、`id`、`name`、`uploader`、`total`）、`count`、`total`、`truncated`、`warnings[]`、`videos[]`（`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`）；总览链接额外带 `lists[]` 与每条视频的 `from`。按发布时间排序：默认 `--order asc`（旧→新），`--order desc` 新→旧，`--limit N` 取排序后的前 N 个。
+- **UP 主投稿的风控**：`x/space/wbi/arc/search` 对机房 / 代理 IP 与请求频率很敏感，匿名请求常返回 `code -352（风控校验失败）` 或 `HTTP 412`。实测确认 WBI 签名本身无误（错误码不是 -403）：带匿名 buvid3/buvid4、加 `dm_*` 指纹参数、换 curl 请求结果相同，属 IP 层风控。处理：不要连续重试；用登录态重试（`--cookies-from-browser chrome`、`--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）；或改贴该 UP 主的合集 / 系列链接（另一组接口，通常不受影响）；或逐个粘贴视频链接。
+- `--cookies-from-browser <browser>` 的实现：调用 `yt-dlp --cookies-from-browser <browser> --cookies <临时文件> --simulate --skip-download "notaurl"`，yt-dlp 退出时自动写出 Netscape cookies 文件（不发起网络请求），脚本再读出 `.bilibili.com` 的 cookie 作为 `Cookie` 头；找不到 `SESSDATA` 会明确报错。
+- 其它实现细节：`seasons_archives_list` 虽然要传 `mid`，服务端实际只按 `season_id` 取数；`x/series/archives` 要求 `mid` 与系列归属一致（不匹配时 `page.total=0`）；`/lists/<id>` 带错 `type` 会查错接口，用不带 `type` 的链接让脚本自动判断即可。总览链接的请求数约为「列表数 × 每个列表的页数」，列表很多时先看 `warnings[]`。
+
 ### 常见问题
 
 | 现象 | 处理 |
@@ -37,6 +59,8 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 | `no video formats found` | 换网络出口或隔几分钟再试；必要时加 cookies |
 | 拿不到字幕 | 视频本身没字幕，走 `--audio` + `run_local.py` |
 | 需要登录 | 加 `--cookies-from-browser chrome` |
+| `download.py` 报"这是 B站的…链接，不是单个视频" | 先用 `expand_links.py` 展开为视频链接，再逐个 `download.py` |
+| `expand_links.py` 报 `-352` / HTTP `412` | UP 主投稿列表被风控：不要连续重试；加 cookies 登录态重试；或改贴合集 / 系列链接 |
 | 下载很慢 | B站限流，减少重试频率，或只取字幕 |
 
 ---

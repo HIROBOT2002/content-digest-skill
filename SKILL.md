@@ -1,6 +1,6 @@
 ---
 name: content-digest
-description: 把 B站视频和小红书图文笔记整理成值得反复阅读的知识库笔记：优先抓官方/自动字幕，字幕缺失或覆盖不足时用本地 Whisper 转写音频（不使用在线 API），画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析，小红书图文则逐张读图并提取正文；结果按 UP 主/作者建文件夹、以「发布日期-标题」命名，按 S/M/L/XL 定档配额写成统一格式的 Markdown 笔记。当用户给出 B站视频或小红书链接、要求总结、归纳方法、回答"这个视频讲了什么/里面提到哪些步骤"时使用。
+description: 把 B站视频、B站 UP 主投稿/合集/系列链接、小红书图文笔记整理成值得反复阅读的知识库笔记：优先抓官方/自动字幕，字幕缺失或覆盖不足时用本地 Whisper 转写音频（不使用在线 API），画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析，小红书图文则逐张读图并提取正文；UP 主空间、合集、系列链接会先自动展开为全部视频链接再逐个走同一流程；结果按 UP 主/作者建文件夹、以「发布日期-标题」命名，按 S/M/L/XL 定档配额写成统一格式的 Markdown 笔记。当用户给出 B站视频或小红书链接、B站 UP 主/合集/系列链接，要求总结、归纳方法、回答"这个视频讲了什么/里面提到哪些步骤"时使用。
 ---
 
 # 内容消化为知识笔记
@@ -12,9 +12,11 @@ description: 把 B站视频和小红书图文笔记整理成值得反复阅读�
 | 平台 | 链接形态 | 抓取方式 | 素材 |
 |---|---|---|---|
 | 哔哩哔哩（B站） | `bilibili.com`、`b23.tv` | yt-dlp | 字幕、音频转写、关键帧 |
+| 哔哩哔哩（B站）聚合链接 | UP 主 `space.bilibili.com/<mid>`（`/video`）、合集 `…/lists/<id>?type=season`、系列 `…/lists/<id>?type=series`、旧版 `/channel/collectiondetail?sid=`、`/channel/seriesdetail?sid=`、总览 `…/lists` | 内置 `scripts/expand_links.py`（纯标准库） | 先展开为视频链接，再逐个按单个视频流程处理 |
 | 小红书（图文） | `xiaohongshu.com/explore/<id>`、`/discovery/item/<id>`、`xhslink.com` 短链 | 内置 `scripts/xhs_note.py` | 标题、正文、全部图片 |
 
 - 仅支持 B站视频与小红书笔记；其他平台的链接 `download.py` 会直接返回「不支持的链接」，不要尝试绕过，如实告诉用户当前只支持这两个平台。
+- B站聚合链接（UP 主空间 / 合集 / 系列）先用 `expand_links.py` 展开为视频链接（见步骤 2），再对每个视频走完整流程；`download.py` 不直接接受聚合链接，会报错并提示先展开。
 - 小红书默认按**图文笔记**抓取（正文 + 图片，见步骤 2）：图片就是全部素材，没有字幕和音频，**跳过步骤 3、4、5**，直接逐张读图并写笔记。
 - 小红书**视频笔记**（输出里 `has_video: true`）先按图文抓正文与封面，需要视频/音频时再对同一链接加 `--video` / `--audio` 走 yt-dlp（无字幕，要转写走步骤 4）。
 
@@ -23,7 +25,7 @@ description: 把 B站视频和小红书图文笔记整理成值得反复阅读�
 - 脚本与参考文档都用相对本 SKILL.md 所在目录的路径：`scripts/<name>.py`、`references/<name>.md`。若目标 agent 要求绝对路径，自行拼接技能安装目录。
 - 解释器：任何可用的 Python 3.9+。下文命令以 `python` 为例，类 Unix 环境若只有 `python3` 请自行替换。
 - 临时工作目录：当前工作目录下的 `.content-digest/<内容ID>/`，不要写到技能目录里。下文用 `WORK` 代指，例如 `WORK=".content-digest/BV1xx411c7BF"`。
-- 依赖：`yt-dlp` 必需（B站视频与小红书视频笔记）；`ffmpeg`/`ffprobe` 推荐（抽音频、抽帧、字幕转 srt），缺失时按"降级矩阵"处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。小红书图文笔记抓取只用 Python 标准库。
+- 依赖：`yt-dlp` 必需（B站视频与小红书视频笔记）；`ffmpeg`/`ffprobe` 推荐（抽音频、抽帧、字幕转 srt），缺失时按"降级矩阵"处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。小红书图文笔记抓取与 B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）。
 - 可选环境变量（全部可留空，模板见 `config.example.env`）：
   - `CONTENT_DIGEST_PYTHON`：装有 `faster-whisper` 的 Python 解释器路径（不设则自动探测）。
   - `CONTENT_DIGEST_FFMPEG_DIR`：`ffmpeg`/`ffprobe` 所在目录（不设则要求已在 `PATH`）。
@@ -40,7 +42,7 @@ description: 把 B站视频和小红书图文笔记整理成值得反复阅读�
 python scripts/setup_check.py
 ```
 
-输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）、`capabilities`（能力矩阵，含 `xiaohongshu_note`）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的独立解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。缺项时先告诉用户缺什么、怎么装，再决定是否继续：
+输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）、`capabilities`（能力矩阵，含 `xiaohongshu_note`、`bilibili_links`）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的独立解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。缺项时先告诉用户缺什么、怎么装，再决定是否继续：
 
 - `yt-dlp`：`pip install -U yt-dlp`（或系统包管理器 / 可执行文件）。
 - `ffmpeg` / `ffprobe`：用系统包管理器安装，或下载静态包并把可执行文件目录加入 `PATH`（或设置 `CONTENT_DIGEST_FFMPEG_DIR`）。
@@ -56,6 +58,23 @@ python scripts/download.py --url "CONTENT_URL" --output "$WORK"
 ```
 
 输出 JSON 里的 `video_id`（小红书为 `note_id`，两者都会给）可直接用于目录命名：`WORK=".content-digest/<id>"`。
+
+**B站聚合链接（UP 主投稿 / 合集 / 系列）**
+
+用户给的是 UP 主空间、合集、系列或「合集与系列」总览链接（见「支持平台」）时，先用 `expand_links.py` 展开，再对 `videos[]` 里的每个视频重复步骤 2–6：
+
+```bash
+python scripts/expand_links.py --url "CONTENT_URL"
+```
+
+输出 JSON：
+
+- `source`：`kind`（`space` / `season` / `series` / `lists`）、`mid`、`id`、`name`、`uploader`、`total`；`count` 是本次返回的视频数，`truncated` 表示是否因 `--limit` 截断，`warnings[]` 记录被截断或展开失败的子列表。
+- `videos[]`：`index`、`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`；总览链接（`/lists`）的每条视频还带 `from`（所属合集/系列）以及顶层 `lists[]` 列表。`videos[].url` 就是后续步骤的 `CONTENT_URL`；`bvid` 可直接用作 `$WORK=".content-digest/<bvid>"`。
+- 排序与截取：默认按发布时间从旧到新（`--order asc`）；只要最新几条用 `--order desc --limit N`；`--limit N` 取排序后的前 N 个。
+- **规模先确认**：`count` 很大（例如 >10）时先把条数、总时长（`sum(duration)`）和标题列表告诉用户，确认是全部处理还是先用 `--limit` 取一部分，不要不问就开跑几小时的转写。
+- **批量走后续流程**：对每个视频按步骤 2（`download.py`，`WORK=".content-digest/<bvid>"`）→ 步骤 3（提取字幕）逐个处理；需要转写时先各自 `download.py --audio`，再把 `--input-dir` / `--output` 成对重复，**一次**调用 `run_local.py` 批量转写（共享一个模型、最多 3 线程，见步骤 4）；需要抽帧的视频按步骤 5 各自处理；最后按步骤 6 逐篇写成 `./<UP 主>/<yyyymmdd>-<标题简述>.md`。
+- **风控**：合集 / 系列 / 总览接口不需要登录；**UP 主投稿列表**接口（`x/space/wbi/arc/search`）容易触发 B站风控（`code -352` / HTTP `412`），常见于机房或代理 IP、短时间多次请求。遇到时**不要连续重试**：加 `--cookies-from-browser chrome`（或 `--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）用登录态重试；仍失败就如实告知，并建议改用该 UP 主的合集 / 系列链接，或逐个粘贴视频链接。
 
 **B站（视频）**
 
@@ -251,6 +270,8 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 | 缺 `ffmpeg` | 字幕照常拿（保留 vtt）；`bestaudio` 仍能下音频，faster-whisper 仍能转写；只有抽帧、srt 转换不可用 |
 | 缺 `ffprobe` | 抽帧前算不出时长，脚本会直接报错；改用 `--interval` 固定间隔或提示装 ffmpeg |
 | B站要先登录 | 加 `--cookies-from-browser chrome`；仍失败则提示用户导出 cookies 文件并用 `--cookies` 传入 |
+| UP 主投稿列表返回 `-352` / HTTP `412` | 触发 B站风控：不要连续重试；加 `--cookies-from-browser chrome`（或 `--cookies` / `--cookie`）用登录态重试；仍失败如实告知，改用该 UP 主的合集 / 系列链接或逐个粘贴视频链接 |
+| 输入的是 UP 主空间 / 合集 / 系列链接 | 先 `expand_links.py` 展开为 `videos[].url`，再逐个走 `download.py` 及后续步骤；`download.py` 遇到聚合链接会报错并提示 |
 | 视频无法下载 | 校验 URL；提示更新 `yt-dlp`（`pip install -U yt-dlp`） |
 | 非 B站 / 小红书链接 | `download.py` 返回「不支持的链接」；告诉用户当前只支持 B站与小红书，不要尝试绕过 |
 | 小红书页面要登录 / 触发风控 | `--cookie "…"` 或 `--cookies <cookies.txt>` 重试；仍失败如实告知"无法抓取（需要登录）" |
@@ -274,5 +295,6 @@ rm -rf "$WORK"   # 先确认 $WORK 确为 .content-digest/ 下的临时目录
 ## 示例
 
 - "帮我归纳这个 B站教程的方法 https://www.bilibili.com/video/BVxxxxx"
+- "把这个 UP 主合集里的视频都整理成笔记 https://space.bilibili.com/xxxx/lists/xxxx?type=season"
 - "把这篇小红书整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx"
 - "视频里演示了哪几步操作？[URL]"

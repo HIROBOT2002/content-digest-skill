@@ -7,6 +7,8 @@
     python tests/smoke_test.py
 """
 
+import hashlib
+import io
 import json
 import os
 import re
@@ -15,6 +17,8 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -214,7 +218,7 @@ def test_setup_check():
         proc.returncode in (0, 1)
         and isinstance(payload.get("capabilities"), dict)
         and set(payload["capabilities"]) >= {
-            "subtitles", "xiaohongshu_note", "audio_transcribe_local",
+            "subtitles", "xiaohongshu_note", "bilibili_links", "audio_transcribe_local",
             "srt_conversion", "frame_extraction",
         }
         and "audio_transcribe_api" not in payload["capabilities"]
@@ -230,7 +234,7 @@ def test_setup_check():
 
 def test_cli_help():
     scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py",
-               "xhs_note.py"]
+               "xhs_note.py", "expand_links.py"]
     bad = []
     for name in scripts:
         proc = run([sys.executable, SCRIPTS / name, "--help"])
@@ -370,6 +374,399 @@ def test_download_commands_and_cookies():
         ok,
         "fmt={0} header={1}".format(fmt, header),
     )
+
+
+def test_expand_links():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import download
+        import expand_links
+        import utils
+    finally:
+        sys.path.pop(0)
+
+    # 1) 链接形态识别
+    mid = "3747567512849957"
+    cases = [
+        ("https://space.bilibili.com/" + mid, ("space", mid, "")),
+        ("https://space.bilibili.com/" + mid + "/video?tid=0&pn=1&keyword=&order=pubdate", ("space", mid, "")),
+        ("https://space.bilibili.com/" + mid + "/upload/video", ("space", mid, "")),
+        ("https://space.bilibili.com/" + mid + "/lists/9748050?type=season", ("season", mid, "9748050")),
+        ("https://space.bilibili.com/517327498/lists/2229877?type=series", ("series", "517327498", "2229877")),
+        ("https://space.bilibili.com/517327498/lists/2229877", ("list", "517327498", "2229877")),
+        ("https://space.bilibili.com/517327498/lists", ("lists", "517327498", "")),
+        ("https://space.bilibili.com/" + mid + "/channel/collectiondetail?sid=9748050",
+         ("season", mid, "9748050")),
+        ("https://space.bilibili.com/517327498/channel/seriesdetail?sid=2229877&ctype=0",
+         ("series", "517327498", "2229877")),
+        ("https://space.bilibili.com/" + mid + "/favlist?fid=1", ("favlist", mid, "")),
+        ("https://space.bilibili.com/" + mid + "/dynamic", ("unsupported", mid, "")),
+    ]
+    bad = []
+    for url, want in cases:
+        got = utils.parse_bilibili_container(url)
+        got_tuple = (got.get("kind"), got.get("mid"), got.get("id")) if got else None
+        if got_tuple != want:
+            bad.append((url, got_tuple, want))
+    none_ok = (
+        utils.parse_bilibili_container("https://www.bilibili.com/video/BV1xx411c7BF") is None
+        and utils.parse_bilibili_container(
+            "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9") is None
+        and utils.parse_bilibili_container("https://example.com/whatever") is None
+    )
+    check(
+        "B站聚合链接识别：space / season / series / list / lists / favlist / unsupported；视频与其它平台为 None",
+        not bad and none_ok,
+        str(bad) if bad else "{0} cases".format(len(cases)),
+    )
+
+    # 2) download.py 拒绝聚合链接并指向 expand_links.py
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        res_space = download.download(
+            "https://space.bilibili.com/" + mid + "/video", tmp / "out_space", mode="subs")
+        res_season = download.download(
+            "https://space.bilibili.com/" + mid + "/lists/9748050?type=season",
+            tmp / "out_season", mode="subs")
+        dl_ok = (
+            res_space.get("success") is False
+            and "UP 主空间链接" in str(res_space.get("error"))
+            and "expand_links.py" in str(res_space.get("hint"))
+            and not (tmp / "out_space").exists()
+            and res_season.get("success") is False
+            and "合集链接" in str(res_season.get("error"))
+            and "expand_links.py" in str(res_season.get("hint"))
+        )
+    check("download.py 拒绝 UP 主 / 合集链接并指向 expand_links.py（不创建输出目录）",
+          dl_ok, str(res_space.get("error"))[:44])
+
+    # 3) WBI 签名 + cookies（--cookie / --cookies / --cookies-from-browser）
+    mixin = expand_links.wbi_mixin_key(
+        "7cd084941338484aae1ad9425b84077c", "4932caff0ff746eab6f01bf08b70ac45")
+    query = expand_links.sign_wbi_query(
+        {"mid": "123", "keyword": "a!b(c)'d*", "pn": 1}, mixin, now=1700000000)
+    pairs = urllib.parse.parse_qsl(query)
+    keys = [key for key, _ in pairs]
+    wbi_params = dict(pairs)
+    want_rid = hashlib.md5((query.split("&w_rid=")[0] + mixin).encode("utf-8")).hexdigest()
+    wbi_ok = (
+        len(mixin) == 32
+        and keys[:-1] == sorted(keys[:-1]) and keys[-1] == "w_rid"
+        and wbi_params.get("keyword") == "abcd"
+        and wbi_params.get("wts") == "1700000000"
+        and wbi_params.get("w_rid") == want_rid
+    )
+
+    cookies_ok = False
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        ck = tmp / "cookies.txt"
+        ck.write_text(
+            "# Netscape HTTP Cookie File\n"
+            ".bilibili.com\tTRUE\t/\tTRUE\t0\tSESSDATA\tbili-sess\n"
+            "#HttpOnly_.bilibili.com\tTRUE\t/\tTRUE\t0\tbili_jct\tbili-jct\n"
+            ".xiaohongshu.com\tTRUE\t/\tFALSE\t0\tweb_session\txhs-sess\n",
+            encoding="utf-8")
+        from_file = expand_links.resolve_cookie_header(cookies_file=ck)
+        from_str = expand_links.resolve_cookie_header(cookie="Cookie: SESSDATA=s1; buvid3=b1")
+        orig_run, orig_which = expand_links.subprocess.run, expand_links.shutil.which
+
+        class _Proc:
+            returncode = 1
+            stdout = ""
+            stderr = "ERROR: not a valid URL"
+
+        def fake_run(cmd, **kwargs):
+            jar = Path(cmd[cmd.index("--cookies") + 1])
+            jar.write_text("# Netscape HTTP Cookie File\n"
+                           ".bilibili.com\tTRUE\t/\tTRUE\t0\tSESSDATA\tfrom-browser\n",
+                           encoding="utf-8")
+            return _Proc()
+
+        expand_links.shutil.which = lambda name: "yt-dlp" if name == "yt-dlp" else None
+        expand_links.subprocess.run = fake_run
+        try:
+            from_browser = expand_links.resolve_cookie_header(cookies_from_browser="chrome")
+            expand_links.shutil.which = lambda name: None
+            missing_msg = ""
+            try:
+                expand_links.resolve_cookie_header(cookies_from_browser="chrome")
+            except expand_links.BiliLinkError as exc:
+                missing_msg = str(exc) + "|" + exc.hint
+        finally:
+            expand_links.subprocess.run, expand_links.shutil.which = orig_run, orig_which
+        cookies_ok = (
+            from_file == "SESSDATA=bili-sess; bili_jct=bili-jct"
+            and from_str == "SESSDATA=s1; buvid3=b1"
+            and from_browser == "SESSDATA=from-browser"
+            and "yt-dlp" in missing_msg and "--cookies" in missing_msg
+        )
+    check(
+        "expand_links WBI 签名（排序 + 过滤 !'()* + w_rid）与 cookies（--cookie / --cookies / --cookies-from-browser）",
+        wbi_ok and cookies_ok,
+        "rid={0} cookies={1}".format(str(wbi_params.get("w_rid", ""))[:8], cookies_ok),
+    )
+
+    orig_get = expand_links._http_get_json
+
+    def _archive(bvid, title, duration, pubdate, aid=1):
+        return {"bvid": bvid, "title": title, "duration": duration,
+                "pubdate": pubdate, "aid": aid}
+
+    # 4) 合集 / 系列离线展开：分页、按发布时间排序、--order / --limit
+    season_meta = {"season_id": 77, "mid": 1, "name": "合集·测试", "title": "测试", "total": 3}
+
+    def fake_season(url, headers=None, timeout=20):
+        parsed = urllib.parse.urlparse(url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path.endswith("/x/web-interface/card"):
+            return {"code": 0, "data": {"card": {"name": "测试UP"}}}
+        if parsed.path.endswith("/x/polymer/web-space/seasons_series_list"):
+            return {"code": 0, "data": {"items_lists": {
+                "page": {"page_num": 1, "page_size": 20, "total": 1},
+                "seasons_list": [{"meta": {"season_id": 77, "mid": 1, "name": "合集·测试",
+                                           "title": "测试", "total": 3}}],
+                "series_list": [],
+            }}}
+        if parsed.path.endswith("/x/polymer/web-space/seasons_archives_list"):
+            page = int(qs["page_num"][0])
+            if page == 1:
+                archives = [_archive("BV1000000002", "第二集", 120, 2000, 2),
+                            _archive("BV1000000003", "第三集", 60, 3000, 3)]
+                return {"code": 0, "data": {"meta": season_meta,
+                                            "page": {"page_num": 1, "page_size": 2, "total": 3},
+                                            "archives": archives}}
+            return {"code": 0, "data": {"meta": season_meta,
+                                        "page": {"page_num": 2, "page_size": 2, "total": 3},
+                                        "archives": [_archive("BV1000000001", "第一集", 90, 1000, 1)]}}
+        raise AssertionError("unexpected url: " + url)
+
+    expand_links._http_get_json = fake_season
+    try:
+        season_res = expand_links.expand_bilibili_link(
+            "https://space.bilibili.com/1/lists/77?type=season")
+        season_desc = expand_links.expand_bilibili_link(
+            "https://space.bilibili.com/1/lists/77?type=season", order="desc", limit=2)
+        season_untyped = expand_links.expand_bilibili_link(
+            "https://space.bilibili.com/1/lists/77")
+    finally:
+        expand_links._http_get_json = orig_get
+    season_ok = (
+        season_res.get("success") is True
+        and season_res["source"]["kind"] == "season"
+        and season_res["source"]["name"] == "合集·测试"
+        and season_res["source"]["uploader"] == "测试UP"
+        and season_res.get("count") == 3 and season_res.get("total") == 3
+        and season_res.get("truncated") is False
+        and [v["bvid"] for v in season_res["videos"]] == ["BV1000000001", "BV1000000002", "BV1000000003"]
+        and [v["index"] for v in season_res["videos"]] == [1, 2, 3]
+        and season_res["videos"][0]["url"] == "https://www.bilibili.com/video/BV1000000001"
+        and season_res["videos"][0]["duration_text"] == "1:30"
+        and season_res["videos"][0]["pubdate_text"] == "1970-01-01"
+        and season_desc.get("count") == 2 and season_desc.get("truncated") is True
+        and [v["bvid"] for v in season_desc["videos"]] == ["BV1000000003", "BV1000000002"]
+        and season_untyped.get("success") is True
+        and season_untyped["source"]["kind"] == "season"
+        and season_untyped.get("count") == 3
+    )
+
+    def fake_series(url, headers=None, timeout=20):
+        parsed = urllib.parse.urlparse(url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path.endswith("/x/series/series"):
+            return {"code": 0, "data": {"meta": {
+                "series_id": 88, "mid": 2, "name": "测试系列", "description": "d", "total": 2}}}
+        if parsed.path.endswith("/x/series/archives"):
+            assert qs.get("mid") == ["2"] and qs.get("series_id") == ["88"] and qs.get("pn") == ["1"]
+            return {"code": 0, "data": {
+                "page": {"num": 1, "size": 30, "total": 2},
+                "archives": [_archive("BV2000000002", "下集", 40, 5000),
+                             _archive("BV2000000001", "上集", 50, 4000)]}}
+        if parsed.path.endswith("/x/web-interface/card"):
+            return {"code": 0, "data": {"card": {"name": "系列UP"}}}
+        raise AssertionError("unexpected url: " + url)
+
+    expand_links._http_get_json = fake_series
+    try:
+        series_res = expand_links.expand_bilibili_link(
+            "https://space.bilibili.com/2/lists/88?type=series")
+    finally:
+        expand_links._http_get_json = orig_get
+    series_ok = (
+        series_res.get("success") is True
+        and series_res["source"]["kind"] == "series"
+        and series_res["source"]["name"] == "测试系列"
+        and series_res.get("count") == 2
+        and [v["bvid"] for v in series_res["videos"]] == ["BV2000000001", "BV2000000002"]
+    )
+    check("expand_links 离线展开：合集分页 + 排序 + --order/--limit；系列",
+          season_ok and series_ok, "season={0} series={1}".format(season_ok, series_ok))
+
+    # 5) UP 主投稿（WBI + 匿名 buvid）：分页、字段解析、隐藏合集展开
+    space_seen = {"requests": 0, "query": None, "headers": None}
+
+    def fake_space(url, headers=None, timeout=20):
+        parsed = urllib.parse.urlparse(url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path.endswith("/x/web-interface/nav"):
+            return {"code": -101, "message": "账号未登录", "data": {"wbi_img": {
+                "img_url": "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+                "sub_url": "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}
+        if parsed.path.endswith("/x/frontend/finger/spi"):
+            return {"code": 0, "data": {"b_3": "B3VALUE", "b_4": "B4VALUE"}}
+        if parsed.path.endswith("/x/space/wbi/arc/search"):
+            space_seen["requests"] += 1
+            space_seen["query"] = qs
+            space_seen["headers"] = headers or {}
+            return {"code": 0, "data": {
+                "page": {"pn": 1, "ps": 30, "count": 2},
+                "list": {"vlist": [
+                    {"bvid": "BV1aaaaaaaa1", "aid": 11, "title": "新视频", "created": 2000,
+                     "length": "1:02:03", "author": "投稿UP"},
+                    {"bvid": "BV1bbbbbbbb1", "aid": 12, "title": "旧视频", "created": 1000,
+                     "length": "10:00", "author": "投稿UP"},
+                    {"title": "合集·隐藏", "author": "投稿UP", "mid": 3,
+                     "meta": {"attribute": 156, "id": 99}},
+                ]},
+            }}
+        if parsed.path.endswith("/x/polymer/web-space/seasons_archives_list"):
+            assert qs.get("season_id") == ["99"]
+            return {"code": 0, "data": {
+                "meta": {"name": "合集·隐藏", "mid": 3, "total": 1},
+                "page": {"page_num": 1, "page_size": 30, "total": 1},
+                "archives": [_archive("BV3hidden001", "隐藏合集视频", 30, 3000)]}}
+        raise AssertionError("unexpected url: " + url)
+
+    expand_links._http_get_json = fake_space
+    try:
+        space_res = expand_links.expand_bilibili_link("https://space.bilibili.com/3/video")
+    finally:
+        expand_links._http_get_json = orig_get
+    space_hdrs = space_seen["headers"] or {}
+    space_qs = space_seen["query"] or {}
+    space_ok = (
+        space_res.get("success") is True
+        and space_res["source"]["kind"] == "space"
+        and space_res["source"]["uploader"] == "投稿UP"
+        and space_res["source"]["total"] == 2
+        and space_seen["requests"] == 1
+        and [v["bvid"] for v in space_res["videos"]] == ["BV1bbbbbbbb1", "BV1aaaaaaaa1", "BV3hidden001"]
+        and space_res["videos"][0]["duration"] == 600
+        and space_res["videos"][1]["duration_text"] == "1:02:03"
+        and space_res["videos"][2].get("from", {}).get("id") == "99"
+        and bool(space_qs.get("w_rid")) and bool(space_qs.get("wts")) and bool(space_qs.get("dm_img_str"))
+        and "buvid3=B3VALUE" in str(space_hdrs.get("Cookie", ""))
+        and "space.bilibili.com/3/video" in str(space_hdrs.get("Referer", ""))
+    )
+
+    # 6) 合集与系列总览（/lists）：逐列表展开 + bvid 去重
+    def fake_lists(url, headers=None, timeout=20):
+        parsed = urllib.parse.urlparse(url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        if parsed.path.endswith("/x/polymer/web-space/seasons_series_list"):
+            return {"code": 0, "data": {"items_lists": {
+                "page": {"page_num": 1, "page_size": 20, "total": 2},
+                "seasons_list": [{"meta": {"season_id": 11, "mid": 5, "name": "合集A", "title": "A", "total": 2}}],
+                "series_list": [{"meta": {"series_id": 22, "mid": 5, "name": "系列B", "title": "B", "total": 2}}],
+            }}}
+        if parsed.path.endswith("/x/polymer/web-space/seasons_archives_list"):
+            assert qs.get("season_id") == ["11"]
+            return {"code": 0, "data": {
+                "meta": {"name": "合集A", "title": "A", "mid": 5, "total": 2},
+                "page": {"page_num": 1, "page_size": 30, "total": 2},
+                "archives": [_archive("BV5aaaaaaa01", "A2", 10, 7000, 1),
+                             _archive("BV5bbbbbbb01", "共享视频", 10, 1000, 2)]}}
+        if parsed.path.endswith("/x/series/series"):
+            return {"code": 0, "data": {"meta": {
+                "series_id": 22, "mid": 5, "name": "系列B", "description": "", "total": 2}}}
+        if parsed.path.endswith("/x/series/archives"):
+            assert qs.get("series_id") == ["22"]
+            return {"code": 0, "data": {
+                "page": {"num": 1, "size": 30, "total": 2},
+                "archives": [_archive("BV5bbbbbbb01", "共享视频", 10, 1000, 2),
+                             _archive("BV5ccccccc01", "B2", 10, 8000, 3)]}}
+        if parsed.path.endswith("/x/web-interface/card"):
+            return {"code": 0, "data": {"card": {"name": "总览UP"}}}
+        raise AssertionError("unexpected url: " + url)
+
+    expand_links._http_get_json = fake_lists
+    try:
+        lists_res = expand_links.expand_bilibili_link("https://space.bilibili.com/5/lists")
+    finally:
+        expand_links._http_get_json = orig_get
+    lists_ok = (
+        lists_res.get("success") is True
+        and lists_res["source"]["kind"] == "lists"
+        and lists_res["source"]["uploader"] == "总览UP"
+        and len(lists_res.get("lists", [])) == 2
+        and lists_res.get("count") == 3
+        and [v["bvid"] for v in lists_res["videos"]] == [
+            "BV5bbbbbbb01", "BV5aaaaaaa01", "BV5ccccccc01"]
+        and lists_res["videos"][0].get("from", {}).get("kind") == "season"
+        and lists_res["videos"][2].get("from", {}).get("kind") == "series"
+    )
+    check("expand_links 离线展开：UP 主投稿（WBI+buvid、隐藏合集）与合集系列总览（去重）",
+          space_ok and lists_ok, "space={0} lists={1}".format(space_ok, lists_ok))
+
+    # 7) 风控（-352 / HTTP 412）与 -404 的报错和 hint
+    def fake_risk(url, headers=None, timeout=20):
+        parsed = urllib.parse.urlparse(url)
+        if parsed.path.endswith("/x/web-interface/nav"):
+            return {"code": 0, "data": {"wbi_img": {
+                "img_url": "https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",
+                "sub_url": "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}
+        if parsed.path.endswith("/x/frontend/finger/spi"):
+            return {"code": 0, "data": {"b_3": "b3", "b_4": "b4"}}
+        if parsed.path.endswith("/x/space/wbi/arc/search"):
+            return {"code": -352, "message": "风控校验失败"}
+        if parsed.path.endswith("/x/polymer/web-space/seasons_archives_list"):
+            return {"code": -404, "message": "啥都木有"}
+        raise AssertionError("unexpected url: " + url)
+
+    expand_links._http_get_json = fake_risk
+    try:
+        risk_res = expand_links.expand_bilibili_link("https://space.bilibili.com/3/video")
+        gone_res = expand_links.expand_bilibili_link(
+            "https://space.bilibili.com/3/lists/404?type=season")
+    finally:
+        expand_links._http_get_json = orig_get
+
+    orig_urlopen = expand_links.urllib.request.urlopen
+
+    def fake_urlopen(request, timeout=20):
+        raise urllib.error.HTTPError(
+            getattr(request, "full_url", str(request)), 412, "Precondition Failed", {},
+            io.BytesIO(b'{"code":-412,"message":"request was banned"}'))
+
+    expand_links.urllib.request.urlopen = fake_urlopen
+    http_err = None
+    try:
+        expand_links._http_get_json("https://api.bilibili.com/x/space/wbi/arc/search?x=1")
+    except expand_links.BiliLinkError as exc:
+        http_err = exc
+    finally:
+        expand_links.urllib.request.urlopen = orig_urlopen
+    risk_ok = (
+        risk_res.get("success") is False
+        and "风控" in str(risk_res.get("error")) and "-352" in str(risk_res.get("error"))
+        and "--cookies-from-browser" in str(risk_res.get("hint"))
+        and "合集" in str(risk_res.get("hint"))
+        and gone_res.get("success") is False
+        and "合集不存在或已删除" in str(gone_res.get("error"))
+        and http_err is not None and http_err.code == -412
+        and "HTTP 412" in str(http_err) and "--cookies-from-browser" in http_err.hint
+    )
+    proc = run([sys.executable, SCRIPTS / "expand_links.py", "--url", "https://example.com/whatever"])
+    try:
+        cli_payload = parse_json_stdout(proc.stdout)
+    except ValueError:
+        cli_payload = {}
+    cli_ok = (
+        proc.returncode != 0 and cli_payload.get("success") is False
+        and "不支持的链接" in str(cli_payload.get("error"))
+    )
+    check("expand_links 报错：投稿风控 -352 / HTTP 412 提示登录态与合集替代；合集 404；CLI 拒绝非聚合链接",
+          risk_ok and cli_ok, "risk={0} cli={1}".format(risk_ok, cli_ok))
 
 
 def test_transcribe_batch_and_thread_cap():
@@ -783,7 +1180,7 @@ def main():
     for test in (test_structure, test_scripts_compile, test_utils, test_extract_subtitles,
                  test_setup_check, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
-                 test_xhs_note, test_download_commands_and_cookies,
+                 test_xhs_note, test_download_commands_and_cookies, test_expand_links,
                  test_transcribe_batch_and_thread_cap, test_transcribe_many_offline,
                  test_note_path, test_extract_frames):
         try:
