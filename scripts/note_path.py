@@ -3,7 +3,7 @@
 
 只做三件事：清洗目录/文件名、确定日期、检查同名冲突；不写文件内容。
 用法：
-    python scripts/note_path.py --info-json "$WORK/xxx.info.json" --base-dir .
+    python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base-dir .
     python scripts/note_path.py --author "少数派" --title "xxx" --upload-date 20261229
 """
 

@@ -329,6 +329,48 @@ def test_note_template():
     )
 
 
+def test_download_commands_and_cookies():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import download
+        import xhs_note
+    finally:
+        sys.path.pop(0)
+
+    bili = "https://www.bilibili.com/video/BV1xx411c7BF"
+    cmd_video = download.build_command(bili, "out", "video")[0]
+    fmt = cmd_video[cmd_video.index("-f") + 1]
+    cmd_1080 = download.build_command(bili, "out", "video", max_height=1080)[0]
+    fmt_1080 = cmd_1080[cmd_1080.index("-f") + 1]
+    cmd_browser = download.build_command(bili, "out", "subs", cookies_from_browser="chrome")[0]
+    cmd_file = download.build_command(bili, "out", "subs", cookies_file="c.txt")[0]
+    cmd_raw = download.build_command(bili, "out", "subs", cookie="a1=x")[0]
+
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        ck = Path(tmp) / "cookies.txt"
+        ck.write_text(
+            "# Netscape HTTP Cookie File\n"
+            ".xiaohongshu.com\tTRUE\t/\tFALSE\t0\tweb_session\tabc123\n"
+            "#HttpOnly_.xiaohongshu.com\tTRUE\t/\tTRUE\t0\ta1\txyz789\n"
+            ".bilibili.com\tTRUE\t/\tFALSE\t0\tSESSDATA\tbili\n",
+            encoding="utf-8")
+        header = xhs_note.cookie_header_from_file(ck)
+
+    ok = (
+        "height<=720" in fmt
+        and "height<=1080" in fmt_1080
+        and "--cookies-from-browser" in cmd_browser and "chrome" in cmd_browser
+        and "--cookies" in cmd_file and "c.txt" in cmd_file
+        and "--cookie" not in cmd_raw
+        and header == "web_session=abc123; a1=xyz789"
+    )
+    check(
+        "download 命令：视频默认 720p 上限 / --max-height 可调 / cookie 参数透传；小红书 cookies.txt 解析",
+        ok,
+        "fmt={0} header={1}".format(fmt, header),
+    )
+
+
 def test_note_path():
     sys.path.insert(0, str(SCRIPTS))
     try:
@@ -551,7 +593,8 @@ def main():
     for test in (test_structure, test_scripts_compile, test_utils, test_extract_subtitles,
                  test_setup_check, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
-                 test_xhs_note, test_note_path, test_extract_frames):
+                 test_xhs_note, test_download_commands_and_cookies,
+                 test_note_path, test_extract_frames):
         try:
             test()
         except Exception as exc:  # noqa: BLE001 - 单个用例异常不应中断整体测试

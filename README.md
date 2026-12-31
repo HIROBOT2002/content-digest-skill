@@ -148,7 +148,8 @@ python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" 
 # → <id>.info.json + images/01.jpg、02.jpg…
 
 # 6. 算笔记保存路径（<作者>/<yyyymmdd>-<标题>.md，并检查同名冲突）
-python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx.info.json" --base-dir .
+#    --info-json 用第 1 步输出里的 info_json 路径（B站为 <id>_p1.info.json，小红书为 <id>.info.json）
+python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
 ## 目录结构

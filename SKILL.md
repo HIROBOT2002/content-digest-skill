@@ -166,7 +166,8 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 - 用脚本算路径并检查同名冲突（不会写文件内容）：
 
 ```bash
-python scripts/note_path.py --info-json "$WORK/<id>.info.json" --base-dir .
+# --info-json 用步骤 2 下载输出里的 info_json 路径（B站为 <id>_p1.info.json，小红书为 <id>.info.json）
+python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base-dir .
 ```
 
   输出 JSON 的 `path` 即目标路径，`date_source` 为 `publish` / `digest`。若 `collision: true`（同名文件已存在）：同一篇重跑可直接覆盖；不确定是否为同一篇时先问用户，或用 `alternative_path`（`…-2.md`）。
