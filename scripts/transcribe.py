@@ -7,18 +7,20 @@
 性能选项：
 - 单条音频内：faster-whisper 默认启用批推理（BatchedInferencePipeline，--batch-size 默认 8；
   传 1 关闭，逐段转写）。版本过旧或批推理失败时自动回落逐段模式。
-- 多个音频之间：--input-dir / --output 可成对重复传入；--workers 控制进程级并发
-  （默认 1=单进程只加载一次模型顺序处理；2+=多子进程并行；0=按空闲显存自动取上限）。
-  并发数不超过按显存估算的上限；CPU 或显存未知时上限为 1。
+- 多音频之间：--input-dir / --output 可成对重复传入；--workers 控制作业线程数
+  （默认 0=自动，GPU 下取上限；1=顺序；2+=并发线程）。所有作业共享同一个已加载模型：
+  不重复加载模型/不复制显存，GPU 推理由 CTranslate2 串行排队，线程只把某条音频的
+  CPU 预处理（解码 / VAD / 特征提取）与另一条音频的 GPU 推理重叠起来。
+  实测并发线程超过 3 个反而变慢（GIL 与内存竞争），故上限封顶 3；CPU 推理上限为 1。
+- 精度/速度取舍：--beam-size 默认 5；传 1 用贪心解码更快（约省 10%~25% 解码耗时）。
+  不需要时间戳（未传 --timestamps）时自动用 without_timestamps 解码，少生成时间戳 token。
 """
 
 import argparse
 import inspect
-import json
 import os
-import shutil
-import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -27,15 +29,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from utils import emit, find_audio_files, has_ffmpeg  # noqa: E402
 
 DEFAULT_BATCH_SIZE = 8
-VRAM_RESERVE_MB = 1024   # 给系统/显示留的余量
-WORKER_RUNTIME_MB = 900  # 每进程：CUDA context + 激活/解码缓冲（估算）
-BATCH_EXTRA_MB = 300     # 开批推理额外占用的显存（估算）
-# faster-whisper 常见模型以 float16 加载时的权重显存（MB，估算偏保守）
-MODEL_VRAM_MB = {
-    "tiny": 160, "base": 300, "small": 500, "medium": 1600,
-    "turbo": 1700, "large": 3200,
-}
-DEFAULT_MODEL_VRAM_MB = 2600
+DEFAULT_BEAM_SIZE = 5
+# 共享单模型的作业线程上限：2~3 线程实测最好，4 线程起受 GIL/内存竞争拖慢
+MAX_JOB_THREADS = 3
 
 
 def _label(seconds: float) -> str:
@@ -100,59 +96,64 @@ def _cuda_available() -> bool:
         return False
 
 
-def _gpu_free_mem_mb():
-    """用 nvidia-smi 查第一张卡的空闲显存（MiB）；查不到返回 None。"""
-    if not shutil.which("nvidia-smi"):
-        return None
-    try:
-        proc = subprocess.run(
-            ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=10)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if proc.returncode != 0:
-        return None
-    for line in (proc.stdout or "").splitlines():
-        line = line.strip()
-        if line.isdigit():
-            return int(line)
-    return None
+def _job_thread_cap_info(device="auto"):
+    """共享单模型的作业线程上限 (cap, 说明)。
 
-
-def _model_vram_mb(model_name: str) -> int:
-    name = (model_name or "").lower()
-    if name in MODEL_VRAM_MB:
-        return MODEL_VRAM_MB[name]
-    # 兼容 "large-v3-turbo"、带路径的自定义模型等写法
-    for key in ("turbo", "tiny", "base", "small", "medium", "large"):
-        if key in name:
-            return MODEL_VRAM_MB[key]
-    return DEFAULT_MODEL_VRAM_MB
-
-
-def _estimate_worker_vram_mb(model_name: str, batch_size: int) -> int:
-    """单个转写进程的显存估算（权重 + 运行时 + 批推理缓冲）。"""
-    extra = BATCH_EXTRA_MB if int(batch_size or 0) > 1 else 0
-    return _model_vram_mb(model_name) + WORKER_RUNTIME_MB + extra
-
-
-def _worker_cap_info(device="auto", model="turbo", batch_size=DEFAULT_BATCH_SIZE):
-    """进程级并发上限 (cap, 说明)：CPU 或显存未知时恒为 1，GPU 按空闲显存估算。"""
+    多线程不复制模型、不增加显存占用：GPU 推理由 CTranslate2 单 worker 排队串行，
+    线程只负责把各音频的 CPU 预处理（解码 / VAD / 特征提取）与 GPU 推理重叠。
+    实测 2~3 线程收益最好，≥4 线程受 GIL 与内存竞争拖慢；CPU 推理本身多线程，取 1。
+    """
     if device == "cpu":
         return 1, "cpu（推理本身多线程，顺序批量即可）"
     if not _cuda_available():
-        return 1, "未检测到可用 CUDA（ctranslate2），按单进程处理"
-    free_mb = _gpu_free_mem_mb()
-    if free_mb is None:
-        return 1, "无法读取空闲显存（nvidia-smi 不可用），保守取 1"
-    per_worker = _estimate_worker_vram_mb(model, batch_size)
-    usable = max(0, int(free_mb) - VRAM_RESERVE_MB)
-    cap = max(1, usable // per_worker)
-    return int(cap), "空闲显存 {0} MB / 单进程约 {1} MB".format(free_mb, per_worker)
+        return 1, "未检测到可用 CUDA（ctranslate2），按顺序处理"
+    cap = max(1, min(MAX_JOB_THREADS, os.cpu_count() or 1))
+    return cap, "GPU 共享同一模型（显存不随并发增加），CPU 预处理与 GPU 推理可重叠"
+
+
+_NVIDIA_DLL_HANDLES = []
+
+
+def _ensure_nvidia_dll_paths() -> None:
+    """Windows：把 pip 安装的 nvidia/*/bin（cublas / cudnn / cuda_nvrtc）加入 DLL 搜索路径。
+
+    这些目录默认不在 PATH 上，ctranslate2 会报 "cublas64_12.dll is not found" 而回落 CPU。
+    只在目录存在时补充，Linux/macOS 或未安装 nvidia pip 包时什么都不做。
+    """
+    if os.name != "nt":
+        return
+    roots = []
+    try:
+        import site
+        roots += list(site.getsitepackages())
+    except Exception:
+        pass
+    roots.append(str(Path(sys.prefix) / "Lib" / "site-packages"))
+    dirs = []
+    for root in dict.fromkeys(roots):
+        nvidia_dir = Path(root) / "nvidia"
+        if not nvidia_dir.is_dir():
+            continue
+        dirs += [str(p) for p in sorted(nvidia_dir.glob("*/bin")) if p.is_dir()]
+    if not dirs:
+        return
+    path = os.environ.get("PATH", "")
+    parts = path.split(os.pathsep) if path else []
+    added = [d for d in dirs if d not in parts]
+    if added:
+        os.environ["PATH"] = os.pathsep.join(added) + os.pathsep + path
+    add_dll = getattr(os, "add_dll_directory", None)
+    if add_dll:
+        for d in dirs:
+            try:
+                _NVIDIA_DLL_HANDLES.append(add_dll(d))  # 句柄需保持存活，否则目录会被移除
+            except OSError:
+                pass
 
 
 def _load_local_model(model_name: str, device: str = "auto"):
     """优先 faster-whisper（不依赖系统 ffmpeg），退回 openai-whisper。"""
+    _ensure_nvidia_dll_paths()
     _enable_offline_if_cached(model_name)
     try:
         from faster_whisper import WhisperModel
@@ -240,7 +241,8 @@ def _run_with_vad_retry(run_pass):
     return pairs, info
 
 
-def _make_batched_runner(model, audio_path, language, batch_size):
+def _make_batched_runner(model, audio_path, language, batch_size,
+                         beam_size=DEFAULT_BEAM_SIZE, without_timestamps=False):
     """返回批推理的 run_pass(vad)。faster-whisper 新旧版本 batch_size 位置不同：
     旧版在 BatchedInferencePipeline(model, batch_size=...) 构造参数，
     新版在 transcribe(..., batch_size=...)。兼容不了时抛异常，由调用方回落逐段。"""
@@ -256,32 +258,42 @@ def _make_batched_runner(model, audio_path, language, batch_size):
         extra = {"batch_size": batch_size}
     else:
         raise RuntimeError("当前 faster-whisper 不支持批推理 batch_size")
+    if "beam_size" in transcribe_params:
+        extra["beam_size"] = int(beam_size)
+    if "without_timestamps" in transcribe_params:
+        extra["without_timestamps"] = bool(without_timestamps)
 
     def run_pass(vad):
         segments, info = pipeline.transcribe(
             str(audio_path), language=language, vad_filter=vad,
-            word_timestamps=False, without_timestamps=False, **extra)
+            word_timestamps=False, **extra)
         return _segment_pairs(segments), info
 
     return run_pass
 
 
-def _faster_run(model, audio_path: Path, language, batch_size=0):
+def _faster_run(model, audio_path: Path, language, batch_size=0,
+                beam_size=DEFAULT_BEAM_SIZE, without_timestamps=False):
     """faster-whisper 推理：batch_size>1 时优先批推理，不可用/失败自动回落逐段。"""
     def sequential(vad):
         segments, info = model.transcribe(
-            str(audio_path), language=language,
-            vad_filter=vad, word_timestamps=False)
+            str(audio_path), language=language, vad_filter=vad,
+            word_timestamps=False, beam_size=int(beam_size),
+            without_timestamps=bool(without_timestamps))
         return _segment_pairs(segments), info
 
     batch_size = int(batch_size or 0)
     if batch_size > 1:
         try:
-            batched = _make_batched_runner(model, audio_path, language, batch_size)
+            batched = _make_batched_runner(
+                model, audio_path, language, batch_size,
+                beam_size=beam_size, without_timestamps=without_timestamps)
         except Exception as exc:  # 版本过旧 / 不支持 / 尚未安装
             _log("批推理不可用（{0}），改用逐段模式".format(exc))
         else:
-            _log("启用批推理（batch_size={0}）".format(batch_size))
+            _log("启用批推理（batch_size={0}, beam_size={1}{2}）".format(
+                batch_size, int(beam_size),
+                ", 无时间戳解码" if without_timestamps else ""))
             try:
                 return _run_with_vad_retry(batched)
             except Exception as exc:
@@ -291,12 +303,19 @@ def _faster_run(model, audio_path: Path, language, batch_size=0):
 
 
 class _Transcriber:
-    """加载一次模型，可连续转写多个音频；GPU 不可用时整批复用 CPU 模型。"""
+    """加载一次模型，可连续/多线程转写多个音频；GPU 不可用时整批复用 CPU 模型。
 
-    def __init__(self, model_name="turbo", device="auto", batch_size=0):
+    多线程共享同一个 model：CTranslate2（num_workers=1）把并发的 GPU 推理排队执行，
+    线程只把某条音频的 CPU 预处理与另一条音频的 GPU 推理重叠，显存不随线程数增长。
+    """
+
+    def __init__(self, model_name="turbo", device="auto", batch_size=0,
+                 beam_size=DEFAULT_BEAM_SIZE):
         self.model_name = model_name
         self.device = device
         self.batch_size = int(batch_size or 0)
+        self.beam_size = max(1, int(beam_size or DEFAULT_BEAM_SIZE))
+        self._fallback_lock = threading.Lock()
         try:
             self.backend, self.model = _load_local_model(model_name, device=device)
         except Exception as exc:
@@ -306,31 +325,45 @@ class _Transcriber:
             self.device = "cpu"
             self.backend, self.model = _load_local_model(model_name, device="cpu")
 
-    def run(self, audio_path: Path, language=None):
+    def _faster_args(self, timestamps):
+        return {"batch_size": self.batch_size, "beam_size": self.beam_size,
+                "without_timestamps": not timestamps}
+
+    def run(self, audio_path: Path, language=None, timestamps=True):
         if self.backend == "faster":
             try:
-                pairs, _ = _faster_run(self.model, audio_path, language, batch_size=self.batch_size)
+                pairs, _ = _faster_run(self.model, audio_path, language,
+                                       **self._faster_args(timestamps))
             except Exception as exc:
                 if not _is_cuda_problem(exc):
                     raise
-                # 有 N 卡但没装 CUDA 运行库时会失败，退回 CPU
-                _log("GPU 推理不可用（{0}），改用 CPU 重试".format(exc))
-                self.device = "cpu"
-                self.backend, self.model = _load_local_model(self.model_name, device="cpu")
-                pairs, _ = _faster_run(self.model, audio_path, language, batch_size=self.batch_size)
+                # 有 N 卡但没装 CUDA 运行库时会失败，退回 CPU（多线程下只切换一次）
+                with self._fallback_lock:
+                    if self.device != "cpu":
+                        _log("GPU 推理不可用（{0}），改用 CPU 重试".format(exc))
+                        self.device = "cpu"
+                        self.backend, self.model = _load_local_model(self.model_name, device="cpu")
+                if self.backend != "faster":
+                    return self._run_whisper(audio_path, language)
+                pairs, _ = _faster_run(self.model, audio_path, language,
+                                       **self._faster_args(timestamps))
 
             full_text = " ".join(text.strip() for _, text in pairs)
             return full_text, pairs
 
+        return self._run_whisper(audio_path, language)
+
+    def _run_whisper(self, audio_path, language):
         result = self.model.transcribe(str(audio_path), language=language)
         pairs = [(seg.get("start", 0.0), seg.get("text", "")) for seg in result.get("segments", [])]
         return result.get("text", ""), pairs
 
 
 def transcribe_local(audio_path: Path, model_name="turbo", language=None, timestamps=True,
-                     device="auto", batch_size=0):
-    transcriber = _Transcriber(model_name, device=device, batch_size=batch_size)
-    return transcriber.run(audio_path, language=language)
+                     device="auto", batch_size=0, beam_size=DEFAULT_BEAM_SIZE):
+    transcriber = _Transcriber(model_name, device=device, batch_size=batch_size,
+                               beam_size=beam_size)
+    return transcriber.run(audio_path, language=language, timestamps=timestamps)
 
 
 def _render(pairs, timestamps: bool) -> str:
@@ -350,7 +383,7 @@ def _transcribe_file(audio_path: Path, output_path: str, transcriber, language=N
     work_dir = Path(output_path).parent
     work_dir.mkdir(parents=True, exist_ok=True)
     try:
-        full_text, pairs = transcriber.run(audio_path, language=language)
+        full_text, pairs = transcriber.run(audio_path, language=language, timestamps=timestamps)
         body = _render(pairs, timestamps) if pairs else full_text
         body = (body or "").strip()
         if not body:
@@ -375,7 +408,7 @@ def _transcribe_file(audio_path: Path, output_path: str, transcriber, language=N
 
 
 def transcribe(input_dir: str, output_path: str, model="turbo", language=None,
-               timestamps=False, device="auto", batch_size=0):
+               timestamps=False, device="auto", batch_size=0, beam_size=DEFAULT_BEAM_SIZE):
     audio_files = find_audio_files(input_dir)
     if not audio_files:
         return {"success": False, "error": "目录中没有音频文件: " + str(input_dir),
@@ -383,71 +416,30 @@ def transcribe(input_dir: str, output_path: str, model="turbo", language=None,
 
     audio_path = audio_files[0]
     try:
-        transcriber = _Transcriber(model, device=device, batch_size=batch_size)
+        transcriber = _Transcriber(model, device=device, batch_size=batch_size,
+                                   beam_size=beam_size)
     except Exception as exc:
         return {"success": False, "error": str(exc)}
     return _transcribe_file(audio_path, output_path, transcriber,
                             language=language, timestamps=timestamps, batch_size=batch_size)
 
 
-def _run_jobs_single(specs, model, language, timestamps, device, batch_size):
-    try:
-        transcriber = _Transcriber(model, device=device, batch_size=batch_size)
-    except Exception as exc:
-        return [{"index": s["index"], "input_dir": s["input_dir"], "input": s["audio"],
-                 "output": s["output"], "success": False, "error": str(exc)} for s in specs]
-    results = []
-    for spec in specs:
-        result = _transcribe_file(Path(spec["audio"]), spec["output"], transcriber,
-                                  language=language, timestamps=timestamps, batch_size=batch_size)
-        result["index"] = spec["index"]
-        result["input_dir"] = spec["input_dir"]
-        results.append(result)
-    return results
-
-
-def _worker_command(spec, model, language, timestamps, device, batch_size):
-    cmd = [sys.executable, str(Path(__file__).resolve()),
-           "--input-dir", spec["input_dir"], "--output", spec["output"],
-           "--model", str(model), "--batch-size", str(int(batch_size or 0)),
-           "--device", str(device)]
-    if language:
-        cmd += ["--language", str(language)]
-    if timestamps:
-        cmd += ["--timestamps"]
-    return cmd
-
-
-def _run_worker_process(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace")
-
-
-def _parse_worker_payload(proc, spec):
-    text = (proc.stdout or "").strip()
-    try:
-        payload = json.loads(text)
-        if not isinstance(payload, dict):
-            raise ValueError("不是 JSON 对象")
-    except ValueError:
-        payload = {
-            "success": False,
-            "error": "转写子进程输出无法解析（退出码 {0}）".format(proc.returncode),
-            "stderr_tail": (proc.stderr or "").strip()[-800:],
-        }
-    result = dict(payload)
-    result.setdefault("input", spec["audio"])
-    result.setdefault("output", spec["output"])
+def _job_result(spec, transcriber, language, timestamps, batch_size):
+    result = _transcribe_file(Path(spec["audio"]), spec["output"], transcriber,
+                              language=language, timestamps=timestamps, batch_size=batch_size)
     result["index"] = spec["index"]
     result["input_dir"] = spec["input_dir"]
     return result
 
 
-def _run_jobs_parallel(specs, model, language, timestamps, device, batch_size, workers):
+def _run_jobs_single(specs, transcriber, language, timestamps, batch_size):
+    return [_job_result(spec, transcriber, language, timestamps, batch_size) for spec in specs]
+
+
+def _run_jobs_threaded(specs, transcriber, language, timestamps, batch_size, workers):
+    """多线程共享同一个已加载模型；结果按输入顺序返回。"""
     def run_one(spec):
-        cmd = _worker_command(spec, model, language, timestamps, device, batch_size)
-        proc = _run_worker_process(cmd)
-        return _parse_worker_payload(proc, spec)
+        return _job_result(spec, transcriber, language, timestamps, batch_size)
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = list(pool.map(run_one, specs))
@@ -456,11 +448,12 @@ def _run_jobs_parallel(specs, model, language, timestamps, device, batch_size, w
 
 
 def transcribe_many(jobs, model="turbo", language=None, timestamps=False,
-                    device="auto", batch_size=0, workers=1):
+                    device="auto", batch_size=0, workers=0, beam_size=DEFAULT_BEAM_SIZE):
     """批量转写多个 (input_dir, output_path)。
 
-    workers: 1=单进程顺序（默认，模型只加载一次）；2+=子进程并行（超过上限自动限制）；
-    0=自动（用满按设备/显存估算的上限）。
+    workers: 0=自动（默认，GPU 下用满上限）；1=顺序处理；2+=并发作业线程。
+    所有作业共享同一个已加载模型：GPU 推理排队串行、显存不翻倍，线程只用来把
+    各音频的 CPU 预处理（解码 / VAD / 特征提取）与 GPU 推理重叠。
     """
     if not jobs:
         return {"success": False, "error": "没有待转写的任务"}
@@ -477,28 +470,37 @@ def transcribe_many(jobs, model="turbo", language=None, timestamps=False,
                       "audio": str(audio_files[0]), "output": str(output_path)})
 
     batch_size = int(batch_size or 0)
-    cap, cap_note = _worker_cap_info(device=device, model=model, batch_size=batch_size)
+    beam_size = max(1, int(beam_size or DEFAULT_BEAM_SIZE))
+    try:
+        transcriber = _Transcriber(model, device=device, batch_size=batch_size,
+                                   beam_size=beam_size)
+    except Exception as exc:
+        return {"success": False, "error": str(exc)}
+
+    if transcriber.device == "cpu":
+        cap, cap_note = 1, "CPU 推理（模型本身多线程，按顺序批量处理）"
+    else:
+        cap, cap_note = _job_thread_cap_info(device=device)
+    cap = max(1, min(cap, len(specs)))
     requested = int(workers or 0)
     if requested <= 0:
-        chosen = min(cap, len(specs))
+        chosen = cap
     else:
-        chosen = min(requested, cap, len(specs))
+        chosen = min(requested, cap)
         if requested > chosen:
             _log("请求 --workers {0}，按上限 {1}（{2}）限制为 {3}".format(
                 requested, cap, cap_note, chosen))
-    if chosen > 1 and not _model_is_cached(model):
-        _log("模型 {0} 尚未缓存，先单进程顺序转写（避免多进程同时下载）".format(model))
-        chosen = 1
 
     if chosen <= 1:
-        _log("批量转写 {0} 个音频：单进程顺序（模型只加载一次）；并发上限 {1}（{2}）".format(
+        _log("批量转写 {0} 个音频：顺序处理（模型只加载一次，上限 {1}：{2}）".format(
             len(specs), cap, cap_note))
-        results = _run_jobs_single(specs, model, language, timestamps, device, batch_size)
+        results = _run_jobs_single(specs, transcriber, language, timestamps, batch_size)
         mode = "local"
     else:
-        _log("批量转写 {0} 个音频：{1} 个并行进程（上限 {2}，{3}）".format(
-            len(specs), chosen, cap, cap_note))
-        results = _run_jobs_parallel(specs, model, language, timestamps, device, batch_size, chosen)
+        _log("批量转写 {0} 个音频：{1} 个并发线程（共享同一模型，{2}）".format(
+            len(specs), chosen, cap_note))
+        results = _run_jobs_threaded(specs, transcriber, language, timestamps,
+                                     batch_size, chosen)
         mode = "parallel"
 
     return {
@@ -507,6 +509,7 @@ def transcribe_many(jobs, model="turbo", language=None, timestamps=False,
         "workers": chosen,
         "max_workers": cap,
         "batch_size": batch_size,
+        "beam_size": beam_size,
         "jobs": results,
     }
 
@@ -525,9 +528,13 @@ def main():
                         help="推理设备，默认 auto（优先 GPU，失败自动回落 CPU）")
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
                         help="批推理窗口数（默认 {0}；1=关闭，逐段转写）".format(DEFAULT_BATCH_SIZE))
-    parser.add_argument("--workers", type=int, default=1,
-                        help="多个音频时的并发进程数：1=单进程顺序（默认，只加载一次模型），"
-                             "2+=并行（超过显存上限会被限制），0=自动用满上限")
+    parser.add_argument("--beam-size", type=int, default=DEFAULT_BEAM_SIZE,
+                        help="解码 beam 大小（默认 {0}；1=贪心解码更快，精度略降）".format(
+                            DEFAULT_BEAM_SIZE))
+    parser.add_argument("--workers", type=int, default=0,
+                        help="多个音频时的并发作业线程数：0=自动（默认，GPU 下取上限），"
+                             "1=顺序，2+=并发线程（共享同一模型，显存不随并发增加；上限 {0}）".format(
+                                 MAX_JOB_THREADS))
 
     args = parser.parse_args()
 
@@ -538,6 +545,7 @@ def main():
         sys.exit(1)
 
     batch_size = max(0, int(args.batch_size))
+    beam_size = max(1, int(args.beam_size))
 
     if len(args.input_dir) == 1:
         result = transcribe(
@@ -548,6 +556,7 @@ def main():
             timestamps=args.timestamps,
             device=args.device,
             batch_size=batch_size,
+            beam_size=beam_size,
         )
     else:
         result = transcribe_many(
@@ -558,6 +567,7 @@ def main():
             device=args.device,
             batch_size=batch_size,
             workers=args.workers,
+            beam_size=beam_size,
         )
     emit(result)
     sys.exit(0 if result.get("success") else 1)

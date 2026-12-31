@@ -13,7 +13,7 @@
 
 - **平台**：B站视频、小红书图文笔记（视频笔记可先抓正文与封面，再取视频/音频）；其他平台链接直接拒绝
 - **字幕优先**：官方字幕 → 平台自动字幕 → 本地 Whisper 转写
-- **转写仅本地**：`faster-whisper`（推荐）或 `openai-whisper`，无在线 API 或 API key；默认开批推理，多视频可进程级并发（按显存自动限流）
+- **转写仅本地**：`faster-whisper`（推荐）或 `openai-whisper`，无在线 API 或 API key；默认开批推理，多视频共享单模型多线程并发（默认自动，最多 3 线程）
 - **关键帧**：锚点保底 + 场景变化点双轨抽样，带真实时间戳与覆盖空档，用于图表、代码、操作步骤等画面分析
 - **小红书图文**：解析正文、作者、发布时间与标签，按原顺序下载全部图片（纯标准库，无额外依赖）
 - **知识笔记**：按 S/M/L/XL 定档配额写作，正文只留结论与展开，来源、素材与定档统一放末尾「附录」
@@ -132,12 +132,12 @@ python scripts/download.py --url "URL" --output ".content-digest/BVxxxx"
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --timestamps
 
-# 3. 字幕不够时补本地转写（自动挑选装有 faster-whisper 的解释器；默认开批推理 --batch-size 8）
+# 3. 字幕不够时补本地转写（自动挑选装有 faster-whisper 的解释器；默认开批推理 --batch-size 8；--beam-size 1 更快）
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx" --audio
 python scripts/run_local.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --model turbo --timestamps --language zh
 
-# 3b. 多个视频批量转写：--input-dir/--output 成对重复；--workers 默认 1=单进程顺序，2+=并行（受显存上限约束）
+# 3b. 多个视频批量转写：--input-dir/--output 成对重复；共享同一模型并发（--workers 默认 0=自动，GPU 下最多 3 线程）
 python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-digest/A/transcript.txt" \
   --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
 
@@ -173,7 +173,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── download.py              # 字幕 / 音频 / 视频（yt-dlp）+ 小红书分支
 │   ├── xhs_note.py              # 小红书图文抓取：正文、元信息、图片（纯标准库）
 │   ├── extract_subtitles.py     # 字幕（SRT/VTT/JSON）→ 带时间戳文本 + 覆盖率
-│   ├── transcribe.py            # 本地 Whisper 转写（批推理 + 多音频进程并发）
+│   ├── transcribe.py            # 本地 Whisper 转写（批推理 + 共享模型多线程并发）
 │   ├── run_local.py             # 跨平台本地转写启动器
 │   ├── extract_frames.py        # ffmpeg 抽帧 + frames.json
 │   ├── note_path.py             # 计算笔记保存路径（含同名冲突检查）

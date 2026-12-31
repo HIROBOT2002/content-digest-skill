@@ -372,7 +372,7 @@ def test_download_commands_and_cookies():
     )
 
 
-def test_transcribe_batch_and_worker_cap():
+def test_transcribe_batch_and_thread_cap():
     sys.path.insert(0, str(SCRIPTS))
     try:
         import transcribe
@@ -389,48 +389,63 @@ def test_transcribe_batch_and_worker_cap():
 
     class _FakeModel:
         def __init__(self):
-            self.calls = 0
+            self.calls = []
 
         def transcribe(self, audio, **kwargs):
-            self.calls += 1
+            self.calls.append(kwargs)
             return iter([_Seg(0.0, "你好"), _Seg(1.5, "世界")]), _Info()
 
     fake = _FakeModel()
     with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
         audio = Path(tmp) / "a.m4a"
         audio.write_bytes(b"fake")
-        pairs, _ = transcribe._faster_run(fake, audio, "zh", batch_size=8)
+        pairs, _ = transcribe._faster_run(
+            fake, audio, "zh", batch_size=8, beam_size=1, without_timestamps=True)
         pairs_plain, _ = transcribe._faster_run(fake, audio, "zh", batch_size=1)
 
     batching_ok = (
         pairs == [(0.0, "你好"), (1.5, "世界")]
         and pairs_plain == [(0.0, "你好"), (1.5, "世界")]
-        and fake.calls >= 2
+        and len(fake.calls) >= 2
+        and fake.calls[0].get("beam_size") == 1
+        and fake.calls[0].get("without_timestamps") is True
+        and fake.calls[-1].get("beam_size") == transcribe.DEFAULT_BEAM_SIZE
+        and fake.calls[-1].get("without_timestamps") is False
     )
 
-    cpu_cap, _ = transcribe._worker_cap_info(device="cpu", model="turbo", batch_size=8)
-    per_worker = transcribe._estimate_worker_vram_mb("turbo", 8)
-    orig_cuda, orig_free = transcribe._cuda_available, transcribe._gpu_free_mem_mb
+    cpu_cap, _ = transcribe._job_thread_cap_info(device="cpu")
+    orig_cuda = transcribe._cuda_available
     try:
+        transcribe._cuda_available = lambda: False
+        cap_nocuda, _ = transcribe._job_thread_cap_info(device="auto")
         transcribe._cuda_available = lambda: True
-        transcribe._gpu_free_mem_mb = lambda: 8192
-        cap_8g, _ = transcribe._worker_cap_info(device="auto", model="turbo", batch_size=8)
-        transcribe._gpu_free_mem_mb = lambda: 4096
-        cap_4g, _ = transcribe._worker_cap_info(device="auto", model="turbo", batch_size=8)
-        transcribe._gpu_free_mem_mb = lambda: None
-        cap_unknown, _ = transcribe._worker_cap_info(device="auto", model="turbo", batch_size=8)
+        cap_gpu, _ = transcribe._job_thread_cap_info(device="auto")
     finally:
-        transcribe._cuda_available, transcribe._gpu_free_mem_mb = orig_cuda, orig_free
+        transcribe._cuda_available = orig_cuda
 
+    expect_gpu = max(1, min(transcribe.MAX_JOB_THREADS, os.cpu_count() or 1))
+    # Windows 下若本机有 pip 安装的 nvidia/*/bin，调用后应被加入 PATH（幂等、不抛错）
+    import site as _site
+    nv_dirs = []
+    for sp in list(_site.getsitepackages()) + [str(Path(sys.prefix) / "Lib" / "site-packages")]:
+        nv_dirs += [str(p) for p in sorted((Path(sp) / "nvidia").glob("*/bin")) if p.is_dir()]
+    transcribe._ensure_nvidia_dll_paths()
+    transcribe._ensure_nvidia_dll_paths()
+    path_parts = os.environ.get("PATH", "").split(os.pathsep)
+    dll_ok = True if os.name != "nt" else all(d in path_parts for d in nv_dirs)
     cap_ok = (
-        per_worker == 2900
-        and cpu_cap == 1 and cap_8g == 2 and cap_4g == 1 and cap_unknown == 1
+        transcribe.DEFAULT_BEAM_SIZE == 5
+        and cpu_cap == 1 and cap_nocuda == 1 and cap_gpu == expect_gpu
+        and transcribe.MAX_JOB_THREADS == 3
+        and dll_ok
     )
     check(
-        "transcribe 批推理：批路径不可用时回落逐段；并发上限按显存估算（CPU/未知=1）",
+        "transcribe 批推理：批路径不可用时回落逐段；beam/无时间戳参数透传；线程上限（GPU≤3，CPU/无 CUDA=1）；nvidia DLL 自动入 PATH",
         batching_ok and cap_ok,
-        "pairs={0} per_worker={1}MB caps=(cpu:{2}, 8G:{3}, 4G:{4}, unknown:{5})".format(
-            len(pairs), per_worker, cpu_cap, cap_8g, cap_4g, cap_unknown),
+        "pairs={0} beam={1} nots={2} caps=(cpu:{3}, nocuda:{4}, gpu:{5}) nv_dirs={6}".format(
+            len(pairs), fake.calls[0].get("beam_size") if fake.calls else None,
+            fake.calls[0].get("without_timestamps") if fake.calls else None,
+            cpu_cap, cap_nocuda, cap_gpu, len(nv_dirs)),
     )
 
 
@@ -441,20 +456,31 @@ def test_transcribe_many_offline():
     finally:
         sys.path.pop(0)
 
+    import threading
+    lock = threading.Lock()
+    state = {"now": 0, "max": 0}
+
     class _FakeTranscriber:
         loads = 0
 
-        def __init__(self, model_name="turbo", device="auto", batch_size=0):
+        def __init__(self, model_name="turbo", device="auto", batch_size=0, beam_size=5):
             type(self).loads += 1
+            self.device = "auto"
             self.batch_size = batch_size
+            self.beam_size = beam_size
 
-        def run(self, audio_path, language=None):
+        def run(self, audio_path, language=None, timestamps=True):
+            with lock:
+                state["now"] += 1
+                state["max"] = max(state["max"], state["now"])
+            time.sleep(0.15)
+            with lock:
+                state["now"] -= 1
             text = "内容:" + Path(audio_path).stem
             return text, [(0.0, text)]
 
     single_ok = parallel_ok = False
     multi = {}
-    state = {"now": 0, "max": 0}
     with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
         tmp = Path(tmp)
         dir_a, dir_b = tmp / "a", tmp / "b"
@@ -464,7 +490,7 @@ def test_transcribe_many_offline():
         (dir_b / "b.m4a").write_bytes(b"x")
         out_a, out_b = dir_a / "transcript.txt", dir_b / "transcript.txt"
 
-        # 1) 单进程批量：模型只加载一次，按顺序处理多个音频
+        # 1) 顺序模式：模型只加载一次，按顺序处理多个音频
         orig_tr = transcribe._Transcriber
         transcribe._Transcriber = _FakeTranscriber
         try:
@@ -475,28 +501,15 @@ def test_transcribe_many_offline():
             transcribe._Transcriber = orig_tr
         single_ok = (
             single.get("success") is True and single.get("mode") == "local"
-            and single.get("workers") == 1 and len(single.get("jobs", [])) == 2
+            and single.get("workers") == 1 and single.get("max_workers") == 1
+            and len(single.get("jobs", [])) == 2
             and single["jobs"][0]["index"] == 1 and single["jobs"][1]["index"] == 2
             and _FakeTranscriber.loads == 1
             and out_a.is_file() and "[00:00:00] 内容:a" in out_a.read_text(encoding="utf-8")
             and out_b.is_file() and "[00:00:00] 内容:b" in out_b.read_text(encoding="utf-8")
         )
 
-        # 2) 并发路径：伪造子进程，校验实际并发不超过上限、请求值被限制
-        import threading
-        lock = threading.Lock()
-
-        def fake_worker(cmd):
-            with lock:
-                state["now"] += 1
-                state["max"] = max(state["max"], state["now"])
-            time.sleep(0.15)
-            with lock:
-                state["now"] -= 1
-            payload = json.dumps({"success": True, "mode": "local", "char_count": 3,
-                                  "has_timestamps": False})
-            return subprocess.CompletedProcess(cmd, 0, payload, "")
-
+        # 2) 并发模式：多线程共享同一个模型（只加载一次），实际并发不超过上限，请求值被限制
         jobs = []
         for i in range(4):
             d = tmp / ("p{0}".format(i))
@@ -504,24 +517,26 @@ def test_transcribe_many_offline():
             (d / "x.m4a").write_bytes(b"x")
             jobs.append((str(d), str(d / "t.txt")))
 
-        orig_cap = transcribe._worker_cap_info
-        orig_cached = transcribe._model_is_cached
-        orig_worker = transcribe._run_worker_process
-        transcribe._worker_cap_info = lambda **kw: (2, "test cap")
-        transcribe._model_is_cached = lambda name: True
-        transcribe._run_worker_process = fake_worker
+        _FakeTranscriber.loads = 0
+        state["now"] = 0
+        state["max"] = 0
+        orig_cuda = transcribe._cuda_available
+        transcribe._Transcriber = _FakeTranscriber
+        transcribe._cuda_available = lambda: True
         try:
             multi = transcribe.transcribe_many(jobs, model="turbo", device="auto",
                                                batch_size=8, workers=9)
         finally:
-            transcribe._worker_cap_info = orig_cap
-            transcribe._model_is_cached = orig_cached
-            transcribe._run_worker_process = orig_worker
+            transcribe._Transcriber = orig_tr
+            transcribe._cuda_available = orig_cuda
+        expect_cap = max(1, min(transcribe.MAX_JOB_THREADS, os.cpu_count() or 1))
         parallel_ok = (
             multi.get("success") is True and multi.get("mode") == "parallel"
-            and multi.get("workers") == 2 and multi.get("max_workers") == 2
+            and multi.get("workers") == expect_cap and multi.get("max_workers") == expect_cap
+            and multi.get("beam_size") == 5
             and [j["index"] for j in multi.get("jobs", [])] == [1, 2, 3, 4]
-            and state["max"] == 2
+            and _FakeTranscriber.loads == 1
+            and state["max"] == expect_cap
         )
 
     # 3) 输入校验：缺音频的目录在加载模型前报错；CLI 参数个数不匹配报错
@@ -538,7 +553,7 @@ def test_transcribe_many_offline():
         and "数量不一致" in str(cli_payload.get("error"))
     )
     check(
-        "transcribe 批量：单进程只加载一次模型；--workers 按上限限制并发；CLI 参数校验",
+        "transcribe 批量：共享单模型（只加载一次）；多线程并发受上限限制；CLI 参数校验",
         single_ok and parallel_ok and cli_ok,
         "loads={0} max_concurrent={1} workers={2}/{3}".format(
             _FakeTranscriber.loads, state["max"], multi.get("workers", "?"),
@@ -769,7 +784,7 @@ def main():
                  test_setup_check, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
                  test_xhs_note, test_download_commands_and_cookies,
-                 test_transcribe_batch_and_worker_cap, test_transcribe_many_offline,
+                 test_transcribe_batch_and_thread_cap, test_transcribe_many_offline,
                  test_note_path, test_extract_frames):
         try:
             test()

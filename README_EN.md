@@ -13,7 +13,7 @@ Turn Bilibili videos and Xiaohongshu posts into **consistent, quota-bounded, wor
 
 - **Platforms**: Bilibili videos and Xiaohongshu posts (for Xiaohongshu video posts, grab the text and cover first, then fetch the video/audio); links from any other platform are rejected outright
 - **Subtitles first**: official subtitles → platform auto-subtitles → local Whisper transcription
-- **Local-only transcription**: `faster-whisper` (recommended) or `openai-whisper`; no online API or API key needed; batched inference on by default, and process-level concurrency for multiple videos (auto-capped by GPU memory)
+- **Local-only transcription**: `faster-whisper` (recommended) or `openai-whisper`; no online API or API key needed; batched inference on by default, and multi-video jobs share one loaded model across threads (auto by default, at most 3 threads)
 - **Key frames**: dual-track sampling (anchor floor + scene-change points) with real timestamps and coverage gaps, for visual analysis of charts, code, and step-by-step demos
 - **Xiaohongshu posts**: parses body text, author, publish time, and tags, then downloads all images in their original order (standard library only, no extra dependencies)
 - **Knowledge notes**: written to S/M/L/XL quota tiers; the body keeps only conclusions and elaboration, while source, material, and tier go in the closing "Appendix"
@@ -132,12 +132,12 @@ python scripts/download.py --url "URL" --output ".content-digest/BVxxxx"
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --timestamps
 
-# 3. When subtitles fall short, add local transcription (auto-picks an interpreter with faster-whisper; batched inference on by default, --batch-size 8)
+# 3. When subtitles fall short, add local transcription (auto-picks an interpreter with faster-whisper; batched inference on by default, --batch-size 8; --beam-size 1 is faster)
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx" --audio
 python scripts/run_local.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --model turbo --timestamps --language zh
 
-# 3b. Batch-transcribe multiple videos: repeat --input-dir/--output in pairs; --workers defaults to 1 (single process), 2+ = parallel (capped by GPU memory)
+# 3b. Batch-transcribe multiple videos: repeat --input-dir/--output in pairs; jobs share one model (--workers defaults to 0 = auto, up to 3 threads on GPU)
 python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-digest/A/transcript.txt" \
   --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
 
@@ -173,7 +173,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── download.py              # subtitles / audio / video (yt-dlp) + Xiaohongshu branch
 │   ├── xhs_note.py              # Xiaohongshu post scraper: text, metadata, images (stdlib only)
 │   ├── extract_subtitles.py     # subtitles (SRT/VTT/JSON) → timestamped text + coverage
-│   ├── transcribe.py            # local Whisper transcription (batched inference + multi-audio concurrency)
+│   ├── transcribe.py            # local Whisper transcription (batched inference + shared-model job threads)
 │   ├── run_local.py             # cross-platform local transcription launcher
 │   ├── extract_frames.py        # ffmpeg key frames + frames.json
 │   ├── note_path.py             # compute note save path (with collision check)
