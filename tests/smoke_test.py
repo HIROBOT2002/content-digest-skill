@@ -7,6 +7,7 @@
     python tests/smoke_test.py
 """
 
+import contextlib
 import hashlib
 import io
 import json
@@ -16,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -234,7 +236,7 @@ def test_setup_check():
 
 def test_cli_help():
     scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py",
-               "xhs_note.py", "expand_links.py"]
+               "xhs_note.py", "expand_links.py", "batch_prepare.py"]
     bad = []
     for name in scripts:
         proc = run([sys.executable, SCRIPTS / name, "--help"])
@@ -769,6 +771,432 @@ def test_expand_links():
           risk_ok and cli_ok, "risk={0} cli={1}".format(risk_ok, cli_ok))
 
 
+def test_batch_prepare():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import batch_prepare
+    except Exception as exc:  # noqa: BLE001
+        check("batch_prepare 可导入", False, "{0}: {1}".format(type(exc).__name__, exc))
+        return
+
+    # 1) clamp_workers / normalize_videos
+    clamp_ok = (
+        batch_prepare.clamp_workers(None, 10) == 3
+        and batch_prepare.clamp_workers(3, 10) == 3
+        and batch_prepare.clamp_workers(99, 10) == 8
+        and batch_prepare.clamp_workers(3, 2) == 2
+        and batch_prepare.clamp_workers("x", 10) == 3
+        and batch_prepare.clamp_workers(0, 0) == 1
+    )
+    warns = []
+    targets = batch_prepare.normalize_videos([
+        "https://www.bilibili.com/video/BVok0000001",
+        {"bvid": "BVok0000001", "title": "重复"},
+        {"bvid": "BVshort0001", "url": "https://www.bilibili.com/video/BVshort0001",
+         "title": "短字幕", "duration": 60},
+        {"url": "https://www.bilibili.com/video/BVnosub001?p=1", "title": "无字幕",
+         "from": {"kind": "series", "id": 7, "name": "测试系列"}},
+        {"bvid": "BVaudioer1", "title": "音频失败"},
+        {"bvid": "BVfail0001", "title": "抓取失败"},
+        {"url": "https://www.xiaohongshu.com/explore/0123456789abcdef01234567", "title": "小红书"},
+        {"url": "https://example.com/not-bilibili", "title": "非B站"},
+        {"title": "没有 url 也没有 bvid"},
+        None,
+    ], warns)
+    norm_ok = (
+        [t["bvid"] for t in targets] == [
+            "BVok0000001", "BVshort0001", "BVnosub001", "BVaudioer1", "BVfail0001"]
+        and [t["index"] for t in targets] == [1, 2, 3, 4, 5]
+        and targets[0]["url"] == "https://www.bilibili.com/video/BVok0000001"
+        and targets[2]["url"] == "https://www.bilibili.com/video/BVnosub001?p=1"
+        and targets[2]["from"]["name"] == "测试系列"
+        and sum(1 for w in warns if "跳过重复视频：BVok0000001" in w) == 1
+        and sum(1 for w in warns if "跳过非 B站视频链接" in w) == 2
+    )
+
+    # 2) load_links：文件 / 列表 / 失败与损坏的输入 / stdin（UTF-8 BOM 与 GBK 字节）
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        sample = {
+            "success": True,
+            "source": {"kind": "series", "mid": "1", "id": "7"},
+            "videos": [{"bvid": "BVok0000001", "url": "https://www.bilibili.com/video/BVok0000001",
+                        "title": "标题中文"}],
+        }
+        links_file = tmp / "links.json"
+        links_file.write_text(json.dumps(sample, ensure_ascii=False), encoding="utf-8")
+        loaded, src = batch_prepare.load_links(str(links_file))
+        list_file = tmp / "list.json"
+        list_file.write_text(json.dumps([{"url": "https://www.bilibili.com/video/BVok0000001"}]),
+                             encoding="utf-8")
+        loaded_list, src_list = batch_prepare.load_links(str(list_file))
+        fail_file = tmp / "fail.json"
+        fail_file.write_text(json.dumps({"success": False, "error": "B站接口返回 HTTP 412"},
+                                        ensure_ascii=False), encoding="utf-8")
+        empty_file = tmp / "empty.json"
+        empty_file.write_text(json.dumps({"success": True, "videos": []}), encoding="utf-8")
+        bad_file = tmp / "bad.json"
+        bad_file.write_text("{not json", encoding="utf-8")
+        errs = []
+        for path in (fail_file, empty_file, bad_file, tmp / "missing.json"):
+            try:
+                batch_prepare.load_links(str(path))
+                errs.append("")
+            except ValueError as exc:
+                errs.append(str(exc))
+        old_stdin = batch_prepare.sys.stdin
+        stdin_results = []
+        try:
+            for encoding in ("utf-8-sig", "gbk"):
+                raw = json.dumps(sample, ensure_ascii=False).encode(encoding)
+                batch_prepare.sys.stdin = type("FakeStdin", (), {"buffer": io.BytesIO(raw)})()
+                vids, _ = batch_prepare.load_links("-")
+                stdin_results.append(vids[0]["title"] == "标题中文")
+        finally:
+            batch_prepare.sys.stdin = old_stdin
+    load_ok = (
+        len(loaded) == 1 and src.get("kind") == "series" and loaded[0]["title"] == "标题中文"
+        and len(loaded_list) == 1 and src_list is None
+        and "expand_links 输出为失败" in errs[0] and "HTTP 412" in errs[0]
+        and "没有 videos" in errs[1]
+        and "不是有效 JSON" in errs[2]
+        and "读取 links 文件失败" in errs[3]
+        and stdin_results == [True, True]
+    )
+    check("batch_prepare 参数归一：并发上限 / 去重与非法链接跳过 / links 文件与 stdin（UTF-8 BOM、GBK）",
+          clamp_ok and norm_ok and load_ok,
+          "clamp={0} norm={1} load={2}".format(clamp_ok, norm_ok, load_ok))
+
+    # 3) 并发准备 + 汇总：mock download.download，字幕提取用真实实现
+    state = {"lock": threading.Lock(), "calls": [], "peak_subs": 0, "peak_audio": 0,
+             "active_subs": 0, "active_audio": 0}
+    ok_srt = (
+        "1\n00:00:00,000 --> 00:00:04,000\n"
+        + "这是一段用于验证批量准备的中文字幕内容，长度足够形成可用文本。" * 6 + "\n\n"
+        "2\n00:01:30,000 --> 00:01:58,000\n"
+        + "第二段字幕用于补足文本长度并检查覆盖率是否正确计算。" * 6 + "\n"
+    )
+    short_srt = "1\n00:00:00,000 --> 00:00:02,000\n太短了\n"
+
+    def fake_download(url, output_dir, mode="subs", **kwargs):
+        bvid = Path(output_dir).name
+        key = "active_" + mode
+        with state["lock"]:
+            state["calls"].append((mode, bvid, dict(kwargs)))
+            state[key] += 1
+            state["peak_" + mode] = max(state["peak_" + mode], state[key])
+        try:
+            time.sleep(0.08)
+            out = Path(output_dir)
+            out.mkdir(parents=True, exist_ok=True)
+            info_path = out / (bvid + "_p1.info.json")
+            if mode == "subs":
+                if bvid == "BVfail0001":
+                    return {"success": False, "error": "yt-dlp 执行失败", "subtitle_files": [],
+                            "info_json": None}
+                meta = {"title": "标题-" + bvid, "uploader": "测试UP", "upload_date": "20240102",
+                        "duration": 120, "id": bvid}
+                info_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+                if bvid == "BVok0000001":
+                    srt = out / (bvid + ".zh-Hans.srt")
+                    srt.write_text(ok_srt, encoding="utf-8")
+                    return {"success": True, "info_json": str(info_path), "subtitle_files": [str(srt)]}
+                if bvid == "BVshort0001":
+                    srt = out / (bvid + ".zh-Hans.srt")
+                    srt.write_text(short_srt, encoding="utf-8")
+                    return {"success": True, "info_json": str(info_path), "subtitle_files": [str(srt)]}
+                return {"success": False, "info_json": str(info_path), "subtitle_files": [],
+                        "error": "该视频没有可用字幕（info.json 已保存），请改用 --audio 转写"}
+            if mode == "audio":
+                if bvid == "BVaudioer1":
+                    return {"success": False, "error": "音频下载失败或输出为空", "audio_files": []}
+                audio = out / (bvid + ".m4a")
+                audio.write_bytes(b"fake-audio")
+                return {"success": True, "audio_files": [str(audio)]}
+            raise AssertionError("unexpected mode: " + mode)
+        finally:
+            with state["lock"]:
+                state[key] -= 1
+
+    orig_download = batch_prepare.download.download
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        work_root = tmp / "work"
+        progress = []
+        batch_prepare.download.download = fake_download
+        try:
+            entries = batch_prepare.prepare_batch(
+                targets, work_root=str(work_root), workers=3,
+                download_kwargs={"sub_langs": None, "cookies_file": None, "cookies_from_browser": None},
+                on_progress=lambda e: progress.append((e["bvid"], e["verdict"], e.get("error"))))
+            payload = batch_prepare.summarize(entries, str(work_root), workers=3, skip_audio=False,
+                                              source={"kind": "series", "id": 7}, warnings=warns)
+            calls_full = list(state["calls"])
+            state["calls"].clear()
+            entries_skip = batch_prepare.prepare_batch(
+                targets, work_root=str(tmp / "work_skip"), workers=2, skip_audio=True)
+            payload_skip = batch_prepare.summarize(
+                entries_skip, str(tmp / "work_skip"), workers=2, skip_audio=True)
+            calls_skip = list(state["calls"])
+        finally:
+            batch_prepare.download.download = orig_download
+
+        ok_entry = entries[0]
+        short_entry = entries[1]
+        nosub_entry = entries[2]
+        audio_fail_entry = entries[3]
+        fail_entry = entries[4]
+        audio_bvids = sorted(b for (mode, b, _) in calls_full if mode == "audio")
+        entries_ok = (
+            [e["bvid"] for e in entries] == [t["bvid"] for t in targets]
+            and ok_entry["verdict"] == "ok" and ok_entry["needs_transcription"] is False
+            and ok_entry["uploader"] == "测试UP" and ok_entry["upload_date"] == "20240102"
+            and ok_entry["char_count"] and ok_entry["char_count"] > 300
+            and ok_entry["transcript"] and Path(ok_entry["transcript"]).is_file()
+            and "[00:00:00]" in Path(ok_entry["transcript"]).read_text(encoding="utf-8")
+            and ok_entry["audio_files"] == []
+            and str(short_entry["verdict"]).startswith("insufficient")
+            and short_entry["needs_transcription"] is True
+            and short_entry["transcript"] and Path(short_entry["transcript"]).is_file()
+            and short_entry["audio_files"] == [str(work_root / "BVshort0001" / "BVshort0001.m4a")]
+            and short_entry["transcribe_output"] == str(work_root / "BVshort0001" / "transcript.txt")
+            and nosub_entry["verdict"] == "insufficient: 无字幕"
+            and nosub_entry["needs_transcription"] is True
+            and len(nosub_entry["audio_files"]) == 1
+            and audio_fail_entry["verdict"] == "insufficient: 无字幕"
+            and audio_fail_entry["error"] == "音频下载失败或输出为空"
+            and audio_fail_entry["audio_error"] == "音频下载失败或输出为空"
+            and audio_fail_entry["audio_files"] == []
+            and fail_entry["verdict"] == "insufficient: 抓取失败"
+            and fail_entry["error"] == "yt-dlp 执行失败"
+            and audio_bvids == ["BVaudioer1", "BVnosub001", "BVshort0001"]
+            and state["peak_subs"] == 3 and state["peak_audio"] == 3
+            and len(progress) == 8
+        )
+        jobs = payload.get("transcribe_jobs") or []
+        payload_ok = (
+            payload.get("success") is True
+            and payload.get("count") == 5 and payload.get("ready") == 1
+            and payload.get("need_transcription") == 2 and payload.get("audio_ready") == 2
+            and payload.get("failed") == 2 and payload.get("workers") == 3
+            and payload.get("skip_audio") is False
+            and payload.get("source") == {"kind": "series", "id": 7}
+            and payload.get("warnings") == warns
+            and [j["bvid"] for j in jobs] == ["BVshort0001", "BVnosub001"]
+            and jobs[0]["input_dir"] == str(work_root / "BVshort0001")
+            and jobs[0]["output"] == str(work_root / "BVshort0001" / "transcript.txt")
+            and len(payload.get("videos") or []) == 5
+            and payload["videos"][2].get("from", {}).get("name") == "测试系列"
+            and "from" not in payload["videos"][0]
+            and payload["videos"][3].get("audio_error") == "音频下载失败或输出为空"
+            and "audio_error" not in payload["videos"][0]
+        )
+        check("batch_prepare 并发准备：线程池并发（峰值=workers）、阶段 2 音频并发、verdict 判定与 transcribe_jobs 汇总",
+              entries_ok and payload_ok,
+              "entries={0} payload={1} peak_subs={2} peak_audio={3}".format(
+                  entries_ok, payload_ok, state["peak_subs"], state["peak_audio"]))
+
+        skip_jobs = payload_skip.get("transcribe_jobs") or []
+        skip_ok = (
+            calls_skip and all(mode == "subs" for (mode, _, _) in calls_skip)
+            and len(calls_skip) == 5
+            and all(e["audio_files"] == [] for e in entries_skip)
+            and payload_skip.get("success") is True
+            and payload_skip.get("skip_audio") is True
+            and payload_skip.get("ready") == 1 and payload_skip.get("need_transcription") == 3
+            and payload_skip.get("audio_ready") == 0 and payload_skip.get("failed") == 1
+            and skip_jobs == []
+        )
+        check("batch_prepare --skip-audio：只抓字幕并给 verdict，不下载音频、不产生 transcribe_jobs",
+              skip_ok, "calls={0} audio_ready={1} failed={2}".format(
+                  len(calls_skip), payload_skip.get("audio_ready"), payload_skip.get("failed")))
+
+    # 4) cookies 文件：每个任务用临时副本，原文件不被 yt-dlp 回写、临时文件退出即删
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        cookie_src = tmp / "cookies.txt"
+        cookie_text = "# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tFALSE\t0\tk\tv\n"
+        cookie_src.write_text(cookie_text, encoding="utf-8")
+        seen = []
+
+        def cookie_download(url, output_dir, mode="subs", **kwargs):
+            ck = kwargs.get("cookies_file")
+            bvid = Path(output_dir).name
+            out = Path(output_dir)
+            out.mkdir(parents=True, exist_ok=True)
+            with state["lock"]:
+                seen.append((mode, bvid, ck,
+                             Path(ck).read_text(encoding="utf-8") if ck and Path(ck).is_file() else None))
+            if ck and Path(ck).is_file():
+                with open(ck, "a", encoding="utf-8") as fh:
+                    fh.write("# written-back-by-yt-dlp\n")
+            info_path = out / (bvid + "_p1.info.json")
+            if mode == "subs":
+                info_path.write_text(json.dumps({"title": "t", "duration": 10}), encoding="utf-8")
+                return {"success": False, "info_json": str(info_path), "subtitle_files": [],
+                        "error": "该视频没有可用字幕（info.json 已保存），请改用 --audio 转写"}
+            audio = out / (bvid + ".m4a")
+            audio.write_bytes(b"x")
+            return {"success": True, "audio_files": [str(audio)]}
+
+        batch_prepare.download.download = cookie_download
+        try:
+            ck_targets = batch_prepare.normalize_videos([
+                "https://www.bilibili.com/video/BVck00000001",
+                "https://www.bilibili.com/video/BVck00000002",
+            ])
+            batch_prepare.prepare_batch(ck_targets, work_root=str(tmp / "work"), workers=2,
+                                        download_kwargs={"cookies_file": str(cookie_src)})
+        finally:
+            batch_prepare.download.download = orig_download
+        temp_paths = [ck for (_, _, ck, _) in seen]
+        subs_paths = [ck for (mode, _, ck, _) in seen if mode == "subs"]
+        cookies_ok = (
+            len(seen) == 4
+            and len(subs_paths) == 2 and len(set(subs_paths)) == 2
+            and all(ck and Path(ck).name.startswith("content-digest_ck_") for ck in temp_paths)
+            and all(str(Path(ck).resolve()) != str(cookie_src.resolve()) for ck in temp_paths)
+            and all(text == cookie_text for (_, _, _, text) in seen)
+            and cookie_src.read_text(encoding="utf-8") == cookie_text
+            and not any(Path(ck).exists() for ck in temp_paths)
+        )
+        check("batch_prepare cookies 隔离：每任务临时副本、原文件不被回写、临时文件已清理",
+              cookies_ok, "calls={0} leaked={1}".format(
+                  len(seen), [ck for ck in temp_paths if Path(ck).exists()]))
+
+    # 5) 全部失败：success False + error/hint；空目标
+    def fail_download(url, output_dir, mode="subs", **kwargs):
+        return {"success": False, "error": "模拟失败", "subtitle_files": [], "info_json": None}
+
+    batch_prepare.download.download = fail_download
+    try:
+        fail_entries = batch_prepare.prepare_batch(
+            batch_prepare.normalize_videos(["https://www.bilibili.com/video/BVdead00001"]),
+            work_root=str(Path(tempfile.gettempdir()) / "content-digest_never_created"), workers=2)
+        fail_payload = batch_prepare.summarize(fail_entries, ".content-digest", workers=2, skip_audio=True)
+        empty_entries = batch_prepare.prepare_batch([], work_root=".content-digest")
+    finally:
+        batch_prepare.download.download = orig_download
+    all_fail_ok = (
+        fail_payload.get("success") is False
+        and "所有视频都准备失败" in str(fail_payload.get("error"))
+        and bool(fail_payload.get("hint"))
+        and fail_payload.get("failed") == 1 and fail_payload.get("transcribe_jobs") == []
+        and empty_entries == []
+    )
+    check("batch_prepare 全部失败：success False + error/hint，空目标返回空列表", all_fail_ok,
+          "error={0}".format(fail_payload.get("error")))
+
+    # 6) CLI 主流程（进程内调用 main，mock expand_links 与 download）
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        orig_expand = batch_prepare.expand_links.expand_bilibili_link
+        orig_resolve = batch_prepare.expand_links.resolve_cookie_header
+        expand_calls = []
+
+        def fake_expand(url, order="asc", limit=0, cookie_header="", warnings=None):
+            expand_calls.append({"url": url, "order": order, "limit": limit,
+                                 "cookie_header": cookie_header})
+            if "fail" in url:
+                return {"success": False, "error": "B站接口返回 HTTP 412（请求被拦截，触发风控）",
+                        "hint": "加 --cookies-from-browser chrome 重试", "source": {"kind": "space"}}
+            return {"success": True, "source": {"kind": "series", "id": "7", "uploader": "UP"},
+                    "count": 1, "total": 1, "truncated": False, "warnings": ["展开提示"],
+                    "videos": [{"index": 1, "bvid": "BVcli000001", "title": "CLI 视频",
+                                "url": "https://www.bilibili.com/video/BVcli000001", "duration": 30}]}
+
+        def simple_download(url, output_dir, mode="subs", **kwargs):
+            out = Path(output_dir)
+            out.mkdir(parents=True, exist_ok=True)
+            bvid = out.name
+            meta = out / (bvid + "_p1.info.json")
+            meta.write_text(json.dumps({"title": "CLI 视频", "duration": 30}), encoding="utf-8")
+            return {"success": False, "info_json": str(meta), "subtitle_files": [],
+                    "error": "该视频没有可用字幕（info.json 已保存），请改用 --audio 转写"}
+
+        batch_prepare.expand_links.expand_bilibili_link = fake_expand
+        batch_prepare.expand_links.resolve_cookie_header = lambda **kw: "SESSDATA=x"
+        batch_prepare.download.download = simple_download
+        argv_backup = sys.argv
+
+        def invoke(argv):
+            out_buf, err_buf = io.StringIO(), io.StringIO()
+            code = None
+            sys.argv = ["batch_prepare.py"] + argv
+            try:
+                with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                    batch_prepare.main()
+            except SystemExit as exc:
+                code = exc.code
+            return code, out_buf.getvalue(), err_buf.getvalue()
+
+        try:
+            code_ok, out_ok, err_ok = invoke([
+                "--url", "https://space.bilibili.com/1/lists/7?type=series",
+                "--work-root", str(tmp / "work"), "--order", "desc", "--limit", "1",
+                "--skip-audio", "--workers", "1"])
+            code_fail, out_fail, _ = invoke([
+                "--url", "https://space.bilibili.com/fail/video", "--work-root", str(tmp / "work2")])
+        finally:
+            sys.argv = argv_backup
+            batch_prepare.expand_links.expand_bilibili_link = orig_expand
+            batch_prepare.expand_links.resolve_cookie_header = orig_resolve
+            batch_prepare.download.download = orig_download
+        try:
+            cli_ok_payload = json.loads(out_ok)
+        except ValueError:
+            cli_ok_payload = {}
+        try:
+            cli_fail_payload = json.loads(out_fail)
+        except ValueError:
+            cli_fail_payload = {}
+        cli_ok = (
+            code_ok == 0 and cli_ok_payload.get("success") is True
+            and cli_ok_payload.get("count") == 1 and cli_ok_payload.get("ready") == 0
+            and cli_ok_payload.get("need_transcription") == 1
+            and cli_ok_payload.get("source", {}).get("kind") == "series"
+            and cli_ok_payload["videos"][0]["bvid"] == "BVcli000001"
+            and cli_ok_payload["videos"][0]["uploader"] == ""  # simple_download 的 info 没有 uploader
+            and "展开提示" in (cli_ok_payload.get("warnings") or [])
+            and "[prepare] BVcli000001" in err_ok
+            and expand_calls and expand_calls[0]["order"] == "desc"
+            and expand_calls[0]["limit"] == 1 and expand_calls[0]["cookie_header"] == "SESSDATA=x"
+            and code_fail == 1 and cli_fail_payload.get("success") is False
+            and "HTTP 412" in str(cli_fail_payload.get("error"))
+            and "--cookies-from-browser" in str(cli_fail_payload.get("hint"))
+        )
+        check("batch_prepare CLI --url：展开→准备→汇总，透传 order/limit/cookies；展开失败退出 1",
+              cli_ok, "code_ok={0} code_fail={1} expand={2}".format(code_ok, code_fail, expand_calls[:1]))
+
+        # 7) CLI 错误路径（子进程）
+        good_links = tmp / "good.json"
+        good_links.write_text(json.dumps({"success": True, "videos": [
+            {"bvid": "BVcli000001", "url": "https://www.bilibili.com/video/BVcli000001"}]}), encoding="utf-8")
+        bad_links = tmp / "bad.json"
+        bad_links.write_text(json.dumps({"success": False, "error": "B站接口返回 HTTP 412"},
+                                        ensure_ascii=False), encoding="utf-8")
+        proc_bad = run([sys.executable, SCRIPTS / "batch_prepare.py", "--links", bad_links])
+        proc_missing = run([sys.executable, SCRIPTS / "batch_prepare.py", "--links", tmp / "nope.json"])
+        proc_cookies = run([sys.executable, SCRIPTS / "batch_prepare.py", "--links", good_links,
+                            "--cookies", tmp / "missing_cookies.txt"])
+        try:
+            p_bad = parse_json_stdout(proc_bad.stdout)
+            p_missing = parse_json_stdout(proc_missing.stdout)
+            p_cookies = parse_json_stdout(proc_cookies.stdout)
+        except ValueError:
+            p_bad = p_missing = p_cookies = {}
+        cli_err_ok = (
+            proc_bad.returncode != 0 and p_bad.get("success") is False
+            and "expand_links 输出为失败" in str(p_bad.get("error"))
+            and proc_missing.returncode != 0 and p_missing.get("success") is False
+            and "读取 links 文件失败" in str(p_missing.get("error"))
+            and proc_cookies.returncode != 0 and p_cookies.get("success") is False
+            and "cookies 文件不存在" in str(p_cookies.get("error"))
+        )
+        check("batch_prepare CLI 错误路径：失败 links / 缺失文件 / 缺失 cookies 文件", cli_err_ok,
+              "rc={0}/{1}/{2}".format(proc_bad.returncode, proc_missing.returncode, proc_cookies.returncode))
+
+
 def test_transcribe_batch_and_thread_cap():
     sys.path.insert(0, str(SCRIPTS))
     try:
@@ -1181,6 +1609,7 @@ def main():
                  test_setup_check, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
                  test_xhs_note, test_download_commands_and_cookies, test_expand_links,
+                 test_batch_prepare,
                  test_transcribe_batch_and_thread_cap, test_transcribe_many_offline,
                  test_note_path, test_extract_frames):
         try:

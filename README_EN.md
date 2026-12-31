@@ -12,7 +12,7 @@ Turn Bilibili videos and Xiaohongshu posts into **consistent, quota-bounded, wor
 ## Features
 
 - **Platforms**: Bilibili videos and Xiaohongshu posts (for Xiaohongshu video posts, grab the text and cover first, then fetch the video/audio); links from any other platform are rejected outright
-- **Bilibili collections & spaces**: uploader space (`space.bilibili.com/<mid>`), collection, series, and "collections & series" overview links are first expanded into a video list (with title, duration, and publish date; sortable and sliceable), then fed into the same pipeline one by one
+- **Bilibili collections & spaces**: uploader space (`space.bilibili.com/<mid>`), collection, series, and "collections & series" overview links are first expanded into a video list (with title, duration, and publish date; sortable and sliceable); `batch_prepare.py` then fetches subtitles / audio for the videos concurrently and returns a transcription job list (3 threads by default, up to 8), before the same writing pipeline
 - **Subtitles first**: official subtitles → platform auto-subtitles → local Whisper transcription
 - **Local-only transcription**: `faster-whisper` (recommended) or `openai-whisper`; no online API or API key needed; batched inference on by default, and multi-video jobs share one loaded model across threads (auto by default, at most 3 threads)
 - **Key frames**: dual-track sampling (anchor floor + scene-change points) with real timestamps and coverage gaps, for visual analysis of charts, code, and step-by-step demos
@@ -133,6 +133,10 @@ python scripts/download.py --url "URL" --output ".content-digest/BVxxxx"
 # 1b. Expand a Bilibili uploader / collection / series link into a video list (--order asc|desc, --limit N; add --cookies-from-browser chrome if the upload list is rate-limited)
 python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season"
 
+# 1c. Concurrent batch prep: expand → fetch subtitles / extract text / download audio → transcribe_jobs (--workers defaults to 3, max 8; --skip-audio gives verdicts only)
+python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
+#     or feed the expand_links.py output: python scripts/batch_prepare.py --links links.json
+
 # 2. Extract text (with timestamps and coverage report)
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --timestamps
@@ -142,7 +146,7 @@ python scripts/download.py --url "URL" --output ".content-digest/BVxxxx" --audio
 python scripts/run_local.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --model turbo --timestamps --language zh
 
-# 3b. Batch-transcribe multiple videos: repeat --input-dir/--output in pairs; jobs share one model (--workers defaults to 0 = auto, up to 3 threads on GPU)
+# 3b. Batch-transcribe multiple videos: repeat --input-dir/--output in pairs; jobs share one model (--workers defaults to 0 = auto, up to 3 threads on GPU); expand transcribe_jobs[] from batch_prepare.py into these pairs
 python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-digest/A/transcript.txt" \
   --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
 
@@ -178,6 +182,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── download.py              # subtitles / audio / video (yt-dlp) + Xiaohongshu branch
 │   ├── xhs_note.py              # Xiaohongshu post scraper: text, metadata, images (stdlib only)
 │   ├── expand_links.py          # Bilibili uploader / collection / series link → video list (stdlib only)
+│   ├── batch_prepare.py         # concurrent batch prep: subtitles / text / audio → transcribe_jobs
 │   ├── extract_subtitles.py     # subtitles (SRT/VTT/JSON) → timestamped text + coverage
 │   ├── transcribe.py            # local Whisper transcription (batched inference + shared-model job threads)
 │   ├── run_local.py             # cross-platform local transcription launcher

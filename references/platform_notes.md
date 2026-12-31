@@ -32,7 +32,7 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 
 ### UP 主投稿 / 合集 / 系列（expand_links.py）
 
-`download.py` 只处理单个视频；UP 主空间、合集、系列链接先用 `scripts/expand_links.py` 展开成视频列表（纯标准库，JSON 输出），再用 `videos[].url` 逐个走后续流程：
+`download.py` 只处理单个视频；UP 主空间、合集、系列链接先用 `scripts/expand_links.py` 展开成视频列表（纯标准库，JSON 输出），再用 `videos[].url` 逐个走后续流程（单个视频用 `download.py`，整批用下方 `batch_prepare.py` 并发准备）：
 
 ```bash
 python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --order asc
@@ -52,6 +52,31 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 - `--cookies-from-browser <browser>` 的实现：调用 `yt-dlp --cookies-from-browser <browser> --cookies <临时文件> --simulate --skip-download "notaurl"`，yt-dlp 退出时自动写出 Netscape cookies 文件（不发起网络请求），脚本再读出 `.bilibili.com` 的 cookie 作为 `Cookie` 头；找不到 `SESSDATA` 会明确报错。
 - 其它实现细节：`seasons_archives_list` 虽然要传 `mid`，服务端实际只按 `season_id` 取数；`x/series/archives` 要求 `mid` 与系列归属一致（不匹配时 `page.total=0`）；`/lists/<id>` 带错 `type` 会查错接口，用不带 `type` 的链接让脚本自动判断即可。总览链接的请求数约为「列表数 × 每个列表的页数」，列表很多时先看 `warnings[]`。
 
+### 批量并发准备（batch_prepare.py）
+
+`expand_links.py` 回答「有哪些视频」，「展开之后怎么不逐个等」由 `scripts/batch_prepare.py` 解决：按视频并发抓字幕 / 音频、提取字幕文本、给出 verdict 与待转写清单（只用标准库线程池，内部并发调用 `download.py` 与 `extract_subtitles.py`）：
+
+```bash
+# 直接接聚合链接（内部先调 expand_links；--order / --limit 透传）
+python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --workers 3
+# 或接 expand_links.py 的输出（文件，或 --links - 从 stdin 读）
+python scripts/expand_links.py --url "..." > links.json && python scripts/batch_prepare.py --links links.json
+# 只抓字幕给 verdict，不下载音频
+python scripts/batch_prepare.py --links links.json --skip-audio
+```
+
+- 工作目录：`<work-root>/<bvid>/`（`--work-root` 默认 `.content-digest`）；输入按 `bvid` 去重，非 B站链接跳过并记入 `warnings[]`。
+- 两个阶段，每个阶段各自用大小为 `--workers`（默认 3，上限 8）的线程池：
+  1. `subs`：并发抓 `info.json` + 字幕；有字幕就提取为带时间戳的 `transcript.txt` 并给出 `verdict`（与 `extract_subtitles.py` 同规则）；没有字幕记 `insufficient: 无字幕`；连 `info.json` 都拿不到记 `insufficient: 抓取失败` + `error`。
+  2. `audio`：只对「需要转写且未抓取失败」的视频并发执行 `download.py --audio`；失败写 `audio_error`（并计入 `failed`）。
+- 输出（JSON）：`videos[]`、`transcribe_jobs[]`（`{bvid, input_dir, output}`）、`ready` / `need_transcription` / `audio_ready` / `failed` / `workers` / `work_root` / `source` / `warnings[]`。`need_transcription` 只统计未失败且需要转写的条数，`failed` 是 `error` 非空的条数；`success` 在没有任何可用素材时为 `false`（无 `ok` 字幕、也无就绪转写任务；`--skip-audio` 时看无 `ok` 字幕且无待转写项），并附 `error` / `hint`。
+- 转写不在 `batch_prepare.py` 里：把 `transcribe_jobs[]` 展开为 `run_local.py` 的 `--input-dir` / `--output` 成对参数，一次批量转写（共享模型，GPU 上限 3 线程）。
+- 并发边界：下载 / 字幕提取 / 音频抓取是网络 IO 与本地解析，线程池并发安全（每个视频独立目录、`yt-dlp` 子进程互不干扰）；转写是 GPU 密集，交给 `run_local.py` 的共享模型多线程；抽帧是 CPU 密集的逐视频操作，没有批量化。
+- cookies 与并发：传 `--cookies <file>` 时每个下载任务先把文件复制到 `tempfile.mkstemp(prefix="content-digest_ck_")` 临时文件再传给 yt-dlp（yt-dlp 退出时会把 cookie jar 写回 `--cookies` 文件，多任务共用同一文件会互相覆盖），任务结束即删除，原文件不被修改。`--cookies-from-browser` 由各 yt-dlp 进程自行读取浏览器 cookies，无此问题。`--cookie` 只用于 `--url` 时的展开。
+- `--links -` 从 stdin 读 JSON：按 UTF-8（含 BOM）解码，失败退回系统代码页 / GBK，Windows 下 `python expand_links.py ... | python batch_prepare.py --links -` 不会因管道编码乱码。
+- 字幕文本先写到 `transcript.txt`；若 `verdict != ok`，`transcribe_jobs[]` 的 `output` 也是同一个 `transcript.txt`，转写完成会覆盖为最终文本（与单视频流程步骤 3 → 4 一致）。
+- 实测（本机，3 个 1 小时直播回放、均无字幕，字幕阶段约 6s + 音频阶段约 12s/个）：`--workers 3` 共 23.5s，`--workers 1`（顺序）66.0s，约 2.8×；单视频总耗时约 18s。
+
 ### 常见问题
 
 | 现象 | 处理 |
@@ -59,8 +84,10 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 | `no video formats found` | 换网络出口或隔几分钟再试；必要时加 cookies |
 | 拿不到字幕 | 视频本身没字幕，走 `--audio` + `run_local.py` |
 | 需要登录 | 加 `--cookies-from-browser chrome` |
-| `download.py` 报"这是 B站的…链接，不是单个视频" | 先用 `expand_links.py` 展开为视频链接，再逐个 `download.py` |
+| `download.py` 报"这是 B站的…链接，不是单个视频" | 先用 `expand_links.py` 展开为视频链接，或用 `batch_prepare.py --url` 展开并并发准备素材 |
 | `expand_links.py` 报 `-352` / HTTP `412` | UP 主投稿列表被风控：不要连续重试；加 cookies 登录态重试；或改贴合集 / 系列链接 |
+| 一批视频逐个处理太慢 | 用 `batch_prepare.py --url/--links` 并发抓字幕与音频，再用 `transcribe_jobs[]` 一次批量转写（见上）；抽帧仍逐视频 |
+| `batch_prepare.py` 个别条目 `error` / `audio_error` | 其余条目不受影响；按单个视频流程重试（先看 `videos[].error`：风控补 cookies、换网络或升级 yt-dlp） |
 | 下载很慢 | B站限流，减少重试频率，或只取字幕 |
 
 ---

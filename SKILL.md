@@ -12,11 +12,11 @@ description: 把 B站视频、B站 UP 主投稿/合集/系列链接、小红书�
 | 平台 | 链接形态 | 抓取方式 | 素材 |
 |---|---|---|---|
 | 哔哩哔哩（B站） | `bilibili.com`、`b23.tv` | yt-dlp | 字幕、音频转写、关键帧 |
-| 哔哩哔哩（B站）聚合链接 | UP 主 `space.bilibili.com/<mid>`（`/video`）、合集 `…/lists/<id>?type=season`、系列 `…/lists/<id>?type=series`、旧版 `/channel/collectiondetail?sid=`、`/channel/seriesdetail?sid=`、总览 `…/lists` | 内置 `scripts/expand_links.py`（纯标准库） | 先展开为视频链接，再逐个按单个视频流程处理 |
+| 哔哩哔哩（B站）聚合链接 | UP 主 `space.bilibili.com/<mid>`（`/video`）、合集 `…/lists/<id>?type=season`、系列 `…/lists/<id>?type=series`、旧版 `/channel/collectiondetail?sid=`、`/channel/seriesdetail?sid=`、总览 `…/lists` | 内置 `scripts/expand_links.py`（纯标准库）展开 + `scripts/batch_prepare.py` 并发准备 | 先展开为视频列表，再并发抓取全部视频的字幕 / 音频，最后逐个写笔记 |
 | 小红书（图文） | `xiaohongshu.com/explore/<id>`、`/discovery/item/<id>`、`xhslink.com` 短链 | 内置 `scripts/xhs_note.py` | 标题、正文、全部图片 |
 
 - 仅支持 B站视频与小红书笔记；其他平台的链接 `download.py` 会直接返回「不支持的链接」，不要尝试绕过，如实告诉用户当前只支持这两个平台。
-- B站聚合链接（UP 主空间 / 合集 / 系列）先用 `expand_links.py` 展开为视频链接（见步骤 2），再对每个视频走完整流程；`download.py` 不直接接受聚合链接，会报错并提示先展开。
+- B站聚合链接（UP 主空间 / 合集 / 系列）先用 `expand_links.py` 展开为视频链接（见步骤 2），再用 `batch_prepare.py` 按视频并发抓字幕 / 音频；`download.py` 不直接接受聚合链接，会报错并提示先展开。
 - 小红书默认按**图文笔记**抓取（正文 + 图片，见步骤 2）：图片就是全部素材，没有字幕和音频，**跳过步骤 3、4、5**，直接逐张读图并写笔记。
 - 小红书**视频笔记**（输出里 `has_video: true`）先按图文抓正文与封面，需要视频/音频时再对同一链接加 `--video` / `--audio` 走 yt-dlp（无字幕，要转写走步骤 4）。
 
@@ -25,7 +25,7 @@ description: 把 B站视频、B站 UP 主投稿/合集/系列链接、小红书�
 - 脚本与参考文档都用相对本 SKILL.md 所在目录的路径：`scripts/<name>.py`、`references/<name>.md`。若目标 agent 要求绝对路径，自行拼接技能安装目录。
 - 解释器：任何可用的 Python 3.9+。下文命令以 `python` 为例，类 Unix 环境若只有 `python3` 请自行替换。
 - 临时工作目录：当前工作目录下的 `.content-digest/<内容ID>/`，不要写到技能目录里。下文用 `WORK` 代指，例如 `WORK=".content-digest/BV1xx411c7BF"`。
-- 依赖：`yt-dlp` 必需（B站视频与小红书视频笔记）；`ffmpeg`/`ffprobe` 推荐（抽音频、抽帧、字幕转 srt），缺失时按"降级矩阵"处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。小红书图文笔记抓取与 B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）。
+- 依赖：`yt-dlp` 必需（B站视频与小红书视频笔记）；`ffmpeg`/`ffprobe` 推荐（抽音频、抽帧、字幕转 srt），缺失时按"降级矩阵"处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。小红书图文笔记抓取、B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）；批量准备 `batch_prepare.py` 也只用标准库线程池，内部并发调用 `download.py` / `extract_subtitles.py`。
 - 可选环境变量（全部可留空，模板见 `config.example.env`）：
   - `CONTENT_DIGEST_PYTHON`：装有 `faster-whisper` 的 Python 解释器路径（不设则自动探测）。
   - `CONTENT_DIGEST_FFMPEG_DIR`：`ffmpeg`/`ffprobe` 所在目录（不设则要求已在 `PATH`）。
@@ -61,20 +61,31 @@ python scripts/download.py --url "CONTENT_URL" --output "$WORK"
 
 **B站聚合链接（UP 主投稿 / 合集 / 系列）**
 
-用户给的是 UP 主空间、合集、系列或「合集与系列」总览链接（见「支持平台」）时，先用 `expand_links.py` 展开，再对 `videos[]` 里的每个视频重复步骤 2–6：
+用户给的是 UP 主空间、合集、系列或「合集与系列」总览链接（见「支持平台」）时，先展开为视频列表，再用 `batch_prepare.py` 按视频**并发**抓取字幕 / 音频并判定是否需要转写（等价于对 `videos[]` 里每个视频跑步骤 2–3、需要时再跑步骤 4 的音频下载，但并行进行）：
 
 ```bash
-python scripts/expand_links.py --url "CONTENT_URL"
+# 方式 A：展开 + 并发准备一条命令（--order asc|desc，--limit N 只取排序后的前 N 个）
+python scripts/batch_prepare.py --url "CONTENT_URL" --workers 3
+
+# 方式 B：先展开保存（可先看列表、让用户确认规模），再并发准备
+python scripts/expand_links.py --url "CONTENT_URL" > links.json
+python scripts/batch_prepare.py --links links.json --workers 3
 ```
 
-输出 JSON：
+`expand_links.py` 输出 JSON：
 
 - `source`：`kind`（`space` / `season` / `series` / `lists`）、`mid`、`id`、`name`、`uploader`、`total`；`count` 是本次返回的视频数，`truncated` 表示是否因 `--limit` 截断，`warnings[]` 记录被截断或展开失败的子列表。
 - `videos[]`：`index`、`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`；总览链接（`/lists`）的每条视频还带 `from`（所属合集/系列）以及顶层 `lists[]` 列表。`videos[].url` 就是后续步骤的 `CONTENT_URL`；`bvid` 可直接用作 `$WORK=".content-digest/<bvid>"`。
 - 排序与截取：默认按发布时间从旧到新（`--order asc`）；只要最新几条用 `--order desc --limit N`；`--limit N` 取排序后的前 N 个。
 - **规模先确认**：`count` 很大（例如 >10）时先把条数、总时长（`sum(duration)`）和标题列表告诉用户，确认是全部处理还是先用 `--limit` 取一部分，不要不问就开跑几小时的转写。
-- **批量走后续流程**：对每个视频按步骤 2（`download.py`，`WORK=".content-digest/<bvid>"`）→ 步骤 3（提取字幕）逐个处理；需要转写时先各自 `download.py --audio`，再把 `--input-dir` / `--output` 成对重复，**一次**调用 `run_local.py` 批量转写（共享一个模型、最多 3 线程，见步骤 4）；需要抽帧的视频按步骤 5 各自处理；最后按步骤 6 逐篇写成 `./<UP 主>/<yyyymmdd>-<标题简述>.md`。
 - **风控**：合集 / 系列 / 总览接口不需要登录；**UP 主投稿列表**接口（`x/space/wbi/arc/search`）容易触发 B站风控（`code -352` / HTTP `412`），常见于机房或代理 IP、短时间多次请求。遇到时**不要连续重试**：加 `--cookies-from-browser chrome`（或 `--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）用登录态重试；仍失败就如实告知，并建议改用该 UP 主的合集 / 系列链接，或逐个粘贴视频链接。
+
+`batch_prepare.py` 输出 JSON（每个视频用独立目录 `<work-root>/<bvid>/`，默认 `.content-digest/`）：
+
+- `videos[]`：在展开字段基础上增加 `work_dir`、`uploader`、`upload_date`、`verdict`（`ok` 或 `insufficient: …`）、`char_count`、`coverage`、`needs_transcription`、`transcript`（字幕文本 `<work_dir>/transcript.txt`）、`transcribe_output`（转写输出路径，同为 `transcript.txt`）、`subtitle_files`、`audio_files`、`info_json`、`error`；单个视频失败不影响其它视频，原因写在该条 `error`（音频失败另有 `audio_error`）。
+- `transcribe_jobs[]`：需要转写且音频已就绪的 `{bvid, input_dir, output}`；顶层 `ready`（字幕已够用）、`need_transcription`、`audio_ready`、`failed` 是各自条数，`warnings[]` 汇总去重、截断与子列表失败提示。
+- **并发边界**：字幕抓取、字幕文本提取、音频抓取按视频在线程池里并发（`--workers` 默认 3，上限 8；只做网络 IO 与本地解析；传 `--cookies` 文件时每个任务用临时副本，避免 yt-dlp 回写互相覆盖）。转写不在这里做：把 `transcribe_jobs[]` 展开成 `--input-dir` / `--output` 成对参数，**一次**调用 `run_local.py` 批量转写（共享一个模型、GPU 上限 3 线程，见步骤 4），例如 `python scripts/run_local.py --input-dir ".content-digest/BV1" --output ".content-digest/BV1/transcript.txt" --input-dir ".content-digest/BV2" --output ".content-digest/BV2/transcript.txt" --model turbo --timestamps`。抽帧（步骤 5）仍是逐视频的 CPU 密集型操作，只对需要画面分析的视频执行。
+- **后续步骤**：`verdict=ok` 的直接进步骤 5–6；`transcribe_jobs[]` 里的转写完成后（`transcript.txt` 就绪）进步骤 5–6；`error` 非空的按单个视频流程（步骤 2–4）重试或如实告知。`--skip-audio` 只抓字幕给 verdict、不下载音频（先看哪些视频需要转写时用）；`--cookies-from-browser` / `--cookies` 同时用于下载与（`--url` 时）展开，`--cookie` 只用于展开。最后按步骤 6 逐篇写成 `./<UP 主>/<yyyymmdd>-<标题简述>.md`。
 
 **B站（视频）**
 
@@ -119,7 +130,7 @@ python scripts/run_local.py --input-dir "$WORK" --output "$WORK/transcript.txt" 
 - 模型已缓存到本地缓存目录（默认 `~/.cache/huggingface`，可用 `HF_HOME` 修改）时自动离线加载、跳过联网校验；未缓存才联网下载。网络受限时由使用方自行设置 `HF_ENDPOINT`（镜像）或代理，脚本不内置任何镜像地址。
 - **默认 `--device auto`：有可用 CUDA 就用 GPU（优先 float16，不支持时退 int8 / default），初始化或推理失败会自动回落 CPU**；要强制指定用 `--device cuda` / `--device cpu`。回落后 stderr 会打印一行提示。Windows 下脚本会自动把 pip 安装的 `nvidia/*/bin`（cublas / cudnn / cuda_nvrtc）加入 DLL 搜索路径，避免因缺 `cublas64_12.dll` 误回落 CPU。
 - **单条音频默认开批推理**：faster-whisper 用 `BatchedInferencePipeline` 把多个 30 秒窗口打包进 GPU（`--batch-size` 默认 8；传 `1` 关闭，逐段转写），长音频的 GPU 吞吐更高；版本过旧或批推理失败时自动回落逐段模式，无需改参数。另有两个速度旋钮：`--beam-size 1` 用贪心解码（默认 5；解码耗时约省 10%~25%，质量略降）；不传 `--timestamps` 时自动改用无时间戳解码（少生成时间戳 token，约省 5%~15%）。
-- **多个视频可批量转写（共享单模型的多线程并发）**：先分别 `download.py --audio` 到各自的 `$WORK`，再把 `--input-dir` / `--output` 成对重复传给 `run_local.py`。所有音频共用同一个已加载模型：不重复加载、显存不翻倍；GPU 推理由 CTranslate2 排队串行，线程只把一条音频的 CPU 预处理（解码 / VAD / 特征提取）与另一条音频的 GPU 推理重叠。默认 `--workers 0` 自动（GPU 下取上限 3；`1`=顺序；`2+`=指定线程数），上限 `min(3, CPU 核数, 音频数)`；CPU 推理、未检测到 CUDA 或初始化回落 CPU 时上限为 1；请求超限会自动限制并在 stderr 说明。实测（RTX 4050 6GB）：3×2 分钟 small 约快 8%，3×6 分钟 small 约快 11%，3×2 分钟 turbo 约快 6%——GPU 推理占大头，线程只能隐藏 CPU 预处理，故收益有限但不会变慢。例：
+- **多个视频可批量转写（共享单模型的多线程并发）**：先分别 `download.py --audio` 到各自的 `$WORK`，再把 `--input-dir` / `--output` 成对重复传给 `run_local.py`（聚合链接批量流程直接用 `batch_prepare.py` 输出的 `transcribe_jobs[]`，每项取 `input_dir` / `output` 拼成一对）。所有音频共用同一个已加载模型：不重复加载、显存不翻倍；GPU 推理由 CTranslate2 排队串行，线程只把一条音频的 CPU 预处理（解码 / VAD / 特征提取）与另一条音频的 GPU 推理重叠。默认 `--workers 0` 自动（GPU 下取上限 3；`1`=顺序；`2+`=指定线程数），上限 `min(3, CPU 核数, 音频数)`；CPU 推理、未检测到 CUDA 或初始化回落 CPU 时上限为 1；请求超限会自动限制并在 stderr 说明。实测（RTX 4050 6GB）：3×2 分钟 small 约快 8%，3×6 分钟 small 约快 11%，3×2 分钟 turbo 约快 6%——GPU 推理占大头，线程只能隐藏 CPU 预处理，故收益有限但不会变慢。例：
   `python scripts/run_local.py --input-dir ".content-digest/<id1>" --output ".content-digest/<id1>/transcript.txt" --input-dir ".content-digest/<id2>" --output ".content-digest/<id2>/transcript.txt" --model turbo --timestamps`
 - 转写失败或结果为空时，明确告诉用户"该视频无法转写"，不要伪造转录内容。
 
@@ -257,7 +268,7 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 | `*.info.json` | 元信息（标题、时长/发布时间、UP 主/作者、简介、标签等） |
 | `*.srt` / `*.vtt` | 字幕（视频） |
 | `*.m4a` / `*.webm` | 音频（转写用） |
-| `transcript.txt` | 最终文本（带时间戳） |
+| `transcript.txt` | 最终文本（带时间戳；批量流程里字幕文本与转写输出同名，转写会覆盖） |
 | `video/` | 需要画面分析时下载的视频 |
 | `frames/` | 关键帧 + `frames.json` 时间索引 |
 | `images/` | 小红书图文笔记的图片（`01.jpg`、`02.jpg`…） |
@@ -271,7 +282,8 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 | 缺 `ffprobe` | 抽帧前算不出时长，脚本会直接报错；改用 `--interval` 固定间隔或提示装 ffmpeg |
 | B站要先登录 | 加 `--cookies-from-browser chrome`；仍失败则提示用户导出 cookies 文件并用 `--cookies` 传入 |
 | UP 主投稿列表返回 `-352` / HTTP `412` | 触发 B站风控：不要连续重试；加 `--cookies-from-browser chrome`（或 `--cookies` / `--cookie`）用登录态重试；仍失败如实告知，改用该 UP 主的合集 / 系列链接或逐个粘贴视频链接 |
-| 输入的是 UP 主空间 / 合集 / 系列链接 | 先 `expand_links.py` 展开为 `videos[].url`，再逐个走 `download.py` 及后续步骤；`download.py` 遇到聚合链接会报错并提示 |
+| 输入的是 UP 主空间 / 合集 / 系列链接 | 先 `expand_links.py` 展开（或直接 `batch_prepare.py --url` 展开并并发准备素材）；`download.py` 遇到聚合链接会报错并提示 |
+| 批量准备里个别视频失败 | `batch_prepare.py` 的 `videos[].error` 给出原因，其余视频照常继续；失败项按单个视频流程重试（补 cookies / 换网络），仍失败如实告知 |
 | 视频无法下载 | 校验 URL；提示更新 `yt-dlp`（`pip install -U yt-dlp`） |
 | 非 B站 / 小红书链接 | `download.py` 返回「不支持的链接」；告诉用户当前只支持 B站与小红书，不要尝试绕过 |
 | 小红书页面要登录 / 触发风控 | `--cookie "…"` 或 `--cookies <cookies.txt>` 重试；仍失败如实告知"无法抓取（需要登录）" |

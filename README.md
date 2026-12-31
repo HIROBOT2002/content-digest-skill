@@ -12,7 +12,7 @@
 ## 能力
 
 - **平台**：B站视频、小红书图文笔记（视频笔记可先抓正文与封面，再取视频/音频）；其他平台链接直接拒绝
-- **B站聚合链接**：UP 主投稿（`space.bilibili.com/<mid>`）、合集、系列与「合集与系列」总览链接先展开为视频列表（含标题、时长、发布时间，可排序/截取），再逐个进入同一流程
+- **B站聚合链接**：UP 主投稿（`space.bilibili.com/<mid>`）、合集、系列与「合集与系列」总览链接先展开为视频列表（含标题、时长、发布时间，可排序/截取）；`batch_prepare.py` 再按视频并发抓字幕 / 音频并给出待转写清单（默认 3 线程，上限 8），最后进入同一写作流程
 - **字幕优先**：官方字幕 → 平台自动字幕 → 本地 Whisper 转写
 - **转写仅本地**：`faster-whisper`（推荐）或 `openai-whisper`，无在线 API 或 API key；默认开批推理，多视频共享单模型多线程并发（默认自动，最多 3 线程）
 - **关键帧**：锚点保底 + 场景变化点双轨抽样，带真实时间戳与覆盖空档，用于图表、代码、操作步骤等画面分析
@@ -133,6 +133,10 @@ python scripts/download.py --url "URL" --output ".content-digest/BVxxxx"
 # 1b. 展开 B站 UP 主 / 合集 / 系列链接为视频列表（--order asc|desc，--limit N；投稿列表被风控时加 --cookies-from-browser chrome）
 python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season"
 
+# 1c. 批量并发准备：展开 → 并发抓字幕 / 提取文本 / 下载音频 → transcribe_jobs（--workers 默认 3，上限 8；--skip-audio 只给 verdict）
+python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
+#     也可接 expand_links.py 的输出：python scripts/batch_prepare.py --links links.json
+
 # 2. 提文本（带时间戳，返回覆盖率）
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --timestamps
@@ -142,7 +146,7 @@ python scripts/download.py --url "URL" --output ".content-digest/BVxxxx" --audio
 python scripts/run_local.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --model turbo --timestamps --language zh
 
-# 3b. 多个视频批量转写：--input-dir/--output 成对重复；共享同一模型并发（--workers 默认 0=自动，GPU 下最多 3 线程）
+# 3b. 多个视频批量转写：--input-dir/--output 成对重复；共享同一模型并发（--workers 默认 0=自动，GPU 下最多 3 线程）；batch_prepare.py 的 transcribe_jobs[] 直接拼成这些成对参数
 python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-digest/A/transcript.txt" \
   --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
 
@@ -178,6 +182,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── download.py              # 字幕 / 音频 / 视频（yt-dlp）+ 小红书分支
 │   ├── xhs_note.py              # 小红书图文抓取：正文、元信息、图片（纯标准库）
 │   ├── expand_links.py          # B站 UP 主 / 合集 / 系列链接 → 视频链接列表（纯标准库）
+│   ├── batch_prepare.py         # 批量并发准备：抓字幕 / 提取文本 / 下载音频 → transcribe_jobs
 │   ├── extract_subtitles.py     # 字幕（SRT/VTT/JSON）→ 带时间戳文本 + 覆盖率
 │   ├── transcribe.py            # 本地 Whisper 转写（批推理 + 共享模型多线程并发）
 │   ├── run_local.py             # 跨平台本地转写启动器
