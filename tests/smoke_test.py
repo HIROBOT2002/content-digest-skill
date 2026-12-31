@@ -1358,6 +1358,31 @@ def test_login_check():
                 out_missing = parse_json_stdout(proc_missing.stdout)
             except ValueError:
                 out_missing = {}
+
+        pw_items = login_check.cookie_items_from_playwright([
+            {"name": "SESSDATA", "value": "SECRET_SESS_1", "domain": ".bilibili.com", "path": "/",
+             "expires": 1900000000, "secure": True, "httpOnly": True},
+            {"name": "buvid3", "value": "SECRET_B3", "domain": ".bilibili.com", "path": "/",
+             "expires": -1, "secure": False, "httpOnly": False},
+            {"name": "other", "value": "X", "domain": ".example.com", "path": "/",
+             "expires": -1, "secure": False, "httpOnly": False},
+            {"name": "SESSDATA", "value": "dup", "domain": ".bilibili.com", "path": "/"},
+        ])
+        orig_browser_export = login_check.browser_login_export
+        login_check.browser_login_export = (
+            lambda profile_dir=None, timeout=300, on_status=None, browser_order=("msedge", "chrome"): {
+                "items": pw_items, "channel": "msedge", "profile": "/tmp/profile",
+                "reused": True, "waited_seconds": 0.0})
+        try:
+            with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp_login:
+                save_login = Path(tmp_login) / "bilibili.txt"
+                buf_login = io.StringIO()
+                with contextlib.redirect_stdout(buf_login), contextlib.redirect_stderr(io.StringIO()):
+                    rc_login = login_check.main(["--login", "--save", str(save_login)])
+                out_login = json.loads(buf_login.getvalue())
+                saved_login = save_login.read_text(encoding="utf-8") if save_login.is_file() else ""
+        finally:
+            login_check.browser_login_export = orig_browser_export
     finally:
         login_check.expand_links._http_get_json = orig_http
 
@@ -1401,6 +1426,21 @@ def test_login_check():
     )
     check("login_check CLI：导入 JSON → 校验 → 实测 → 保存；无效登录态跳过实测；输出不含 cookie 值；缺文件报错",
           cli_ok, "rc_ok={0} rc_bad={1} saved={2}".format(rc_ok, rc_bad, bool(saved_text)))
+
+    dump_login = json.dumps(out_login, ensure_ascii=False)
+    login_auto_ok = (
+        [i["name"] for i in pw_items] == ["SESSDATA", "buvid3"]
+        and pw_items[1]["expires"] == 0
+        and login_check.cookie_header(pw_items) == "SESSDATA=SECRET_SESS_1; buvid3=SECRET_B3"
+        and rc_login == 0 and out_login.get("success") is True
+        and out_login.get("cookie_source") == "browser-login:msedge"
+        and out_login.get("browser_login", {}).get("reused") is True
+        and out_login.get("saved_to") == str(save_login)
+        and "SECRET_SESS_1" in saved_login and "SECRET_" not in dump_login
+        and out_login.get("login", {}).get("is_login") is True
+    )
+    check("login_check --login 自动化：Playwright cookie 转换（过滤非 B站域、expires<0→0、按名去重）→ 自动保存与校验，输出不含 cookie 值",
+          login_auto_ok, "rc_login={0} source={1}".format(rc_login, out_login.get("cookie_source")))
 
 
 def test_transcribe_batch_and_thread_cap():

@@ -86,6 +86,7 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 - Required: Python 3.9+, `yt-dlp` (Bilibili videos and Xiaohongshu video posts; not needed for text-and-image posts)
 - Recommended: `ffmpeg` / `ffprobe` (audio extraction, key frames, subtitle-to-srt conversion)
 - Optional: `faster-whisper` (local transcription, recommended) or `openai-whisper` (requires system ffmpeg)
+- Optional: `playwright` (only for `login_check.py --login` automatic browser-login cookie export; `pip install playwright`, drives the system Edge/Chrome, no `playwright install` needed)
 
 ```bash
 pip install -U yt-dlp
@@ -109,7 +110,7 @@ This project ships no private configuration. The following are provided by the t
 | `HTTPS_PROXY` / `HTTP_PROXY` | Optional | Provided by the runtime when access to Bilibili / Xiaohongshu is restricted; read by `yt-dlp` and the scripts |
 | `HF_ENDPOINT` / `HF_HOME` | Optional | Model download mirror and cache directory, set by the user as needed (no mirror built in); cached models load offline automatically |
 | `WHISPER_DISABLE_VAD=1` | Optional | Force VAD off (on by default; automatically disabled and retried when VAD filters out all speech or onnxruntime is unavailable) |
-| Cookies (Bilibili / Xiaohongshu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` also accepts `--cookie "SESSDATA=..."`; `login_check.py` imports extension-exported cookies.txt / JSON, verifies the login state, and probes the uploader-list API); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`. Sensitive credentials — never commit them (`.gitignore` already ignores `assets/cookies/`) |
+| Cookies (Bilibili / Xiaohongshu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` also accepts `--cookie "SESSDATA=..."`; `login_check.py --login` opens a browser window to export cookies after a QR login, or imports extension-exported cookies.txt / JSON, verifies the login state, and probes the uploader-list API); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`. Sensitive credentials — never commit them (`.gitignore` already ignores `assets/cookies/`) |
 | Tool mapping | Target-agent adaptation | "View key frames / read images / present files" are done with the agent's own file-reading, multimodal image-reading, and file-output capabilities; state clearly when images cannot be read |
 | Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md` (both relative to the current working directory) |
 
@@ -139,7 +140,7 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
 #     or feed the expand_links.py output: python scripts/batch_prepare.py --links links.json
 
-# 1d. Import Bilibili cookies (Netscape / extension JSON) → verify login → probe the uploader-list API (defaults to assets/cookies/bilibili.txt when no cookie flag is given)
+# 1d. Import Bilibili cookies (Netscape / extension JSON) → verify login → probe the uploader-list API (defaults to assets/cookies/bilibili.txt when no cookie flag is given; add --login to open a browser window for QR login export)
 python scripts/login_check.py --cookies "cookies.txt" --test-space 517327498
 
 # 2. Extract text (with timestamps and coverage report)

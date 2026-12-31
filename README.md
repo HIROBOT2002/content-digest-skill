@@ -86,6 +86,7 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 - 必需：Python 3.9+、`yt-dlp`（B站视频与小红书视频笔记；只处理图文笔记时不需要）
 - 推荐：`ffmpeg` / `ffprobe`（抽音频、抽帧、字幕转 srt）
 - 可选：`faster-whisper`（本地转写，推荐）或 `openai-whisper`（需系统 ffmpeg）
+- 可选：`playwright`（仅 `login_check.py --login` 自动导出浏览器登录态用；`pip install playwright`，驱动系统已装 Edge/Chrome，无需 `playwright install`）
 
 ```bash
 pip install -U yt-dlp
@@ -109,7 +110,7 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 | `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 所在网络访问 B站 / 小红书受限时由运行环境提供，`yt-dlp` 与脚本均会读取 |
 | `HF_ENDPOINT` / `HF_HOME` | 可选 | 模型下载的镜像与缓存目录，由使用方自行设置（项目不内置镜像）；模型已缓存时自动离线加载 |
 | `WHISPER_DISABLE_VAD=1` | 可选 | 强制关闭 VAD（默认开启；VAD 滤掉全部语音或 onnxruntime 不可用时自动关闭重试） |
-| Cookies（B站 / 小红书） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 也支持 `--cookie "SESSDATA=..."`；`login_check.py` 可导入扩展导出的 cookies.txt / JSON、校验登录态并实测投稿列表接口）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
+| Cookies（B站 / 小红书） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 也支持 `--cookie "SESSDATA=..."`；`login_check.py --login` 自动弹出浏览器扫码导出 cookies，或导入扩展导出的 cookies.txt / JSON、校验登录态并实测投稿列表接口）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
 | 工具映射 | 目标 agent 适配 | 「查看关键帧 / 读取图片 / 展示文件」由目标 agent 的文件读取、多模态读图与文件输出能力完成；读不了图时明确说明 |
 | 工作区写权限 | 目标环境允许 | 临时文件写 `.content-digest/<内容ID>/`，笔记写 `./<UP 主或作者>/<yyyymmdd>-<标题简述>.md`（均相对当前工作目录） |
 
@@ -139,7 +140,7 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
 #     也可接 expand_links.py 的输出：python scripts/batch_prepare.py --links links.json
 
-# 1d. 导入 B站 cookies（Netscape / 扩展 JSON）→ 校验登录态 → 实测投稿列表接口（不带 cookie 参数时默认读 assets/cookies/bilibili.txt）
+# 1d. 导入 B站 cookies（Netscape / 扩展 JSON）→ 校验登录态 → 实测投稿列表接口（不带 cookie 参数时默认读 assets/cookies/bilibili.txt；加 --login 自动弹出浏览器扫码导出）
 python scripts/login_check.py --cookies "cookies.txt" --test-space 517327498
 
 # 2. 提文本（带时间戳，返回覆盖率）

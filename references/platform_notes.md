@@ -40,6 +40,16 @@ python scripts/login_check.py --cookies "C:/path/bilibili-cookies.txt" --test-sp
 - 先调 `x/web-interface/nav` 报告 `isLogin / uname / mid`，再实测投稿列表接口（`--test-space` 支持 mid 或空间链接，默认只取第 1 页以免多请求触发风控；`--compare-anonymous` 同时测匿名做对比）；输出 JSON 只列 cookie 字段名，不含值；退出码 0 = 登录态有效且（若要求）实测通过。
 - **为什么不用 `--cookies-from-browser`**：Windows 上 Chrome/Edge 运行时独占锁定 cookies 数据库（yt-dlp 报 `Could not copy Chrome cookie database`）；即使读到库，新版 Chrome/Edge 的 cookies 是 v20 应用绑定加密，yt-dlp 报 `Failed to decrypt with DPAPI`（yt-dlp issue #10927）。这两种情况都改用扩展导出 cookies.txt 再走方式 3；Firefox 等未用应用绑定加密的浏览器仍可直接 `--cookies-from-browser`。
 
+方式 4，全自动（推荐）：`login_check.py --login` 用 Playwright 驱动**系统已装 Edge/Chrome 的独立资料目录**，不碰日常浏览器的 cookies 数据库，也不受锁库 / v20 加密影响：
+
+```bash
+python scripts/login_check.py --login --test-space 517327498 --compare-anonymous
+```
+
+- 首次运行：资料目录（`<技能目录>/assets/cookies/browser-profile/`，已被 `.gitignore` 忽略）里没有有效登录态时，会弹出浏览器窗口打开 B站登录页，用 B站 App 扫码（或账号密码）登录一次；脚本检测到有效 `SESSDATA` 后自动导出全部 `bilibili.com` cookies → 规范化保存到 `assets/cookies/bilibili.txt` → 跑 nav 校验与投稿接口实测 → 关闭窗口。
+- 之后：登录态有效时 `--login` 先无头复用资料目录直接导出（不弹窗）；只有登录过期才再次弹窗。`--login-timeout` 调等待秒数（默认 300），`--profile` 换资料目录。
+- 依赖：`pip install playwright`（只用系统浏览器 channel，无需 `playwright install` 下载浏览器）；未安装时其余三种方式（文件 / Cookie 头 / `--cookies-from-browser`）不受影响，脚本仍只用标准库。
+
 ### UP 主投稿 / 合集 / 系列（expand_links.py）
 
 `download.py` 只处理单个视频；UP 主空间、合集、系列链接先用 `scripts/expand_links.py` 展开成视频列表（纯标准库，JSON 输出），再用 `videos[].url` 逐个走后续流程（单个视频用 `download.py`，整批用下方 `batch_prepare.py` 并发准备）：
@@ -96,7 +106,7 @@ python scripts/batch_prepare.py --links links.json --skip-audio
 | 需要登录 | 加 `--cookies-from-browser chrome` |
 | `download.py` 报"这是 B站的…链接，不是单个视频" | 先用 `expand_links.py` 展开为视频链接，或用 `batch_prepare.py --url` 展开并并发准备素材 |
 | `expand_links.py` 报 `-352` / HTTP `412` | UP 主投稿列表被风控：不要连续重试；加 cookies 登录态重试；或改贴合集 / 系列链接 |
-| `--cookies-from-browser` 报 `Could not copy Chrome cookie database` / `Failed to decrypt with DPAPI` | Chrome/Edge 运行中锁库，或新版 v20 应用绑定加密：先退出浏览器重试；仍失败改用扩展导出 cookies.txt，再 `python scripts/login_check.py --cookies <path> --test-space <mid>` |
+| `--cookies-from-browser` 报 `Could not copy Chrome cookie database` / `Failed to decrypt with DPAPI` | Chrome/Edge 运行中锁库，或新版 v20 应用绑定加密：用 `scripts/login_check.py --login` 自动扫码登录导出，或改用扩展导出 cookies.txt 后 `login_check.py --cookies <path> --test-space <mid>` |
 | 一批视频逐个处理太慢 | 用 `batch_prepare.py --url/--links` 并发抓字幕与音频，再用 `transcribe_jobs[]` 一次批量转写（见上）；抽帧仍逐视频 |
 | `batch_prepare.py` 个别条目 `error` / `audio_error` | 其余条目不受影响；按单个视频流程重试（先看 `videos[].error`：风控补 cookies、换网络或升级 yt-dlp） |
 | 下载很慢 | B站限流，减少重试频率，或只取字幕 |

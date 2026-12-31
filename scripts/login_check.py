@@ -10,7 +10,9 @@
      直接 --cookies <该文件> 即可；不带任何 cookie 参数时默认就读这个文件；
   3. 调 x/web-interface/nav 校验登录态（isLogin / uname / mid）；
   4. 可选 --test-space <mid 或空间链接>：带 cookies 实测投稿列表接口（默认只取第 1 页，--pages 可调），
-     --compare-anonymous 再用匿名请求测一次做对比。
+     --compare-anonymous 再用匿名请求测一次做对比；
+  5. 可选 --login：不用手动导出——用 Playwright + 系统已装 Edge/Chrome 的独立资料目录打开 B站登录页，
+     首次扫码登录一次，脚本自动导出并保存 cookies；之后登录态有效时无头复用、免扫码。
 
 输出 JSON 不包含任何 cookie 值（只列字段名与是否存在 SESSDATA / bili_jct / DedeUserID）；
 退出码 0 表示登录态有效，且（若传了 --test-space）投稿列表接口实测成功。
@@ -20,6 +22,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,7 +32,131 @@ from utils import emit, parse_bilibili_container  # noqa: E402
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 DEFAULT_SAVE_PATH = SKILL_DIR / "assets" / "cookies" / "bilibili.txt"
+DEFAULT_PROFILE_DIR = SKILL_DIR / "assets" / "cookies" / "browser-profile"
 NAV_URL = "https://api.bilibili.com/x/web-interface/nav"
+
+
+class BrowserLoginError(RuntimeError):
+    """--login 自动登录 / 导出失败。"""
+
+
+def cookie_items_from_playwright(cookies):
+    """把 Playwright context.cookies() 的结果转成本模块的 cookie 项（只保留 bilibili.com 域）。"""
+    items = []
+    seen = set()
+    for row in cookies or []:
+        if not isinstance(row, dict):
+            continue
+        name = str(row.get("name") or "").strip()
+        domain = str(row.get("domain") or "")
+        if not name or not _is_bili_domain(domain) or name in seen:
+            continue
+        seen.add(name)
+        try:
+            expires = max(0, int(float(row.get("expires") or 0)))
+        except (TypeError, ValueError):
+            expires = 0
+        items.append(_item(
+            name, row.get("value", ""), domain, row.get("path") or "/",
+            bool(row.get("secure")), expires, bool(row.get("httpOnly"))))
+    return items
+
+
+def browser_login_export(profile_dir=None, timeout=300, on_status=None,
+                         browser_order=("msedge", "chrome")):
+    """用 Playwright 驱动系统已装 Edge/Chrome 的独立资料目录，登录后导出 cookies 项列表。
+
+    先无头复用资料目录里的登录态（已登录则完全静默）；没有有效登录态才弹出窗口打开 B站登录页，
+    等待扫码 / 账号登录，检测到有效 SESSDATA 即返回。不读取日常浏览器的 cookies 数据库。
+    """
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as exc:  # noqa: BLE001
+        raise BrowserLoginError(
+            "未安装 playwright：先 pip install playwright（用系统已装 Edge/Chrome，无需 playwright install）："
+            + str(exc))
+
+    profile = Path(profile_dir or DEFAULT_PROFILE_DIR)
+    profile.mkdir(parents=True, exist_ok=True)
+
+    def status(message):
+        if on_status:
+            on_status(message)
+
+    def launch(pw, channel, headless):
+        return pw.chromium.launch_persistent_context(
+            user_data_dir=str(profile), channel=channel, headless=headless,
+            viewport={"width": 1280, "height": 860},
+            args=["--no-first-run", "--no-default-browser-check"])
+
+    def logged_items(ctx):
+        try:
+            items = cookie_items_from_playwright(ctx.cookies())
+        except Exception:  # noqa: BLE001
+            return None
+        if not any(item["name"] == "SESSDATA" for item in items):
+            return None
+        return items if check_login(cookie_header(items)).get("is_login") else None
+
+    start = time.time()
+    with sync_playwright() as pw:
+        # 1) 无头复用已有登录态（不弹窗）
+        for channel in browser_order:
+            try:
+                ctx = launch(pw, channel, True)
+            except Exception:  # noqa: BLE001
+                continue
+            try:
+                items = logged_items(ctx)
+            finally:
+                try:
+                    ctx.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if items:
+                return {"items": items, "channel": channel, "profile": str(profile),
+                        "reused": True, "waited_seconds": 0.0}
+
+        # 2) 没有有效登录态：打开窗口，等用户扫码 / 账号登录
+        status("未检测到有效登录态，正在打开浏览器窗口（资料目录：{0}）…".format(profile))
+        ctx = None
+        channel_used = None
+        last_error = None
+        for channel in browser_order:
+            try:
+                ctx = launch(pw, channel, False)
+                channel_used = channel
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                ctx = None
+        if ctx is None:
+            raise BrowserLoginError("启动系统 Edge/Chrome 失败：{0}".format(last_error))
+        try:
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            try:
+                page.goto("https://passport.bilibili.com/login", wait_until="domcontentloaded", timeout=60000)
+            except Exception:  # noqa: BLE001 - 页面跳转失败时用户仍可在窗口里手动打开登录页
+                pass
+            status("请在弹出的浏览器窗口里用 B站 App 扫码（或账号密码）登录；登录成功后脚本会自动保存 cookies 并关闭窗口。")
+            deadline = time.time() + max(15, int(timeout or 300))
+            while time.time() < deadline:
+                try:
+                    items = cookie_items_from_playwright(ctx.cookies())
+                except Exception:  # noqa: BLE001 - 窗口被关闭
+                    raise BrowserLoginError("浏览器窗口已被关闭，未完成登录")
+                if any(item["name"] == "SESSDATA" for item in items):
+                    if check_login(cookie_header(items)).get("is_login"):
+                        return {"items": items, "channel": channel_used, "profile": str(profile),
+                                "reused": False, "waited_seconds": round(time.time() - start, 1)}
+                time.sleep(1)
+            raise BrowserLoginError(
+                "等待登录超时（{0} 秒）：未检测到有效 B站登录态".format(int(timeout or 300)))
+        finally:
+            try:
+                ctx.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def _is_bili_domain(domain):
@@ -272,7 +399,10 @@ def main(argv=None):
     group.add_argument("--cookies", help="cookies 文件：Netscape cookies.txt 或浏览器扩展导出的 JSON")
     group.add_argument("--cookie", help='Cookie 头文本，如 "SESSDATA=...; bili_jct=..."')
     group.add_argument("--cookies-from-browser",
-                       help="从浏览器导出（Firefox 等可解密浏览器；Chrome/Edge v20 应用绑定加密会报 DPAPI 失败，改用扩展导出文件）")
+                       help="从浏览器导出（Firefox 等可解密浏览器；Chrome/Edge v20 应用绑定加密会报 DPAPI 失败，改用 --login 或扩展导出文件）")
+    group.add_argument("--login", action="store_true",
+                       help="自动模式：Playwright + 系统 Edge/Chrome 的独立资料目录，首次弹窗扫码登录，"
+                            "之后无头复用；自动导出并保存 cookies（需 pip install playwright）")
     parser.add_argument("--test-space",
                         help="实测投稿列表接口：UP 主 mid 或空间链接（如 517327498 或 https://space.bilibili.com/517327498/video）")
     parser.add_argument("--pages", type=int, default=1,
@@ -282,10 +412,15 @@ def main(argv=None):
     parser.add_argument("--save", default=str(DEFAULT_SAVE_PATH),
                         help="规范化保存 Netscape cookies 的路径（默认 <技能目录>/assets/cookies/bilibili.txt）")
     parser.add_argument("--no-save", action="store_true", help="不保存 cookies 文件")
+    parser.add_argument("--login-timeout", type=int, default=300,
+                        help="--login 等待扫码 / 登录的秒数（默认 300）")
+    parser.add_argument("--profile", default=str(DEFAULT_PROFILE_DIR),
+                        help="--login 使用的独立浏览器资料目录（默认 <技能目录>/assets/cookies/browser-profile）")
     args = parser.parse_args(argv)
 
     warnings = []
-    if not (args.cookies or args.cookie or args.cookies_from_browser):
+    browser_login_info = None
+    if not (args.cookies or args.cookie or args.cookies_from_browser or args.login):
         if DEFAULT_SAVE_PATH.is_file():
             args.cookies = str(DEFAULT_SAVE_PATH)
         else:
@@ -294,16 +429,36 @@ def main(argv=None):
                 "error": "没有提供 cookies，且默认位置不存在 " + str(DEFAULT_SAVE_PATH),
                 "hint": "用浏览器扩展导出 cookies.txt（Netscape 格式，需含 .bilibili.com）后："
                         "--cookies <文件路径>，或直接放到默认位置再运行本脚本；"
+                        "自动模式用 --login（首次扫码登录一次，之后免扫码复用）；"
                         "也支持 --cookie \"SESSDATA=...; bili_jct=...\" 或 --cookies-from-browser firefox",
             })
             return 1
 
-    try:
-        items, source = load_cookie_items(
-            path=args.cookies, cookie=args.cookie, browser=args.cookies_from_browser)
-    except ValueError as exc:
-        emit({"success": False, "error": str(exc)})
-        return 1
+    if args.login:
+        def on_status(message):
+            print("[login] " + message, file=sys.stderr)
+
+        try:
+            result = browser_login_export(
+                profile_dir=args.profile, timeout=args.login_timeout, on_status=on_status)
+        except BrowserLoginError as exc:
+            emit({"success": False, "error": str(exc)})
+            return 1
+        items = result["items"]
+        source = "browser-login:" + str(result["channel"])
+        browser_login_info = {
+            "channel": result["channel"],
+            "profile": result["profile"],
+            "reused": bool(result["reused"]),
+            "waited_seconds": result["waited_seconds"],
+        }
+    else:
+        try:
+            items, source = load_cookie_items(
+                path=args.cookies, cookie=args.cookie, browser=args.cookies_from_browser)
+        except ValueError as exc:
+            emit({"success": False, "error": str(exc)})
+            return 1
 
     header = cookie_header(items)
     names = sorted({item["name"] for item in items})
@@ -317,6 +472,8 @@ def main(argv=None):
         "login": check_login(header),
         "warnings": warnings,
     }
+    if browser_login_info is not None:
+        summary["browser_login"] = browser_login_info
     if not summary["has_sessdata"]:
         warnings.append("cookies 里没有 SESSDATA：通常不是登录态，投稿列表接口仍可能被风控")
 
