@@ -23,6 +23,7 @@ import json
 import os
 import sys
 import time
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -62,6 +63,24 @@ def cookie_items_from_playwright(cookies):
     return items
 
 
+def _env_browser_proxy():
+    """把环境里的 HTTPS_PROXY / HTTP_PROXY 转成 Playwright 的 proxy 配置（浏览器不一定继承环境变量）。"""
+    for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+        value = os.environ.get(key)
+        if not value:
+            continue
+        parsed = urllib.parse.urlparse(value)
+        if not parsed.hostname:
+            continue
+        server = "{0}://{1}:{2}".format(parsed.scheme or "http", parsed.hostname, parsed.port or 80)
+        proxy = {"server": server}
+        if parsed.username:
+            proxy["username"] = parsed.username
+            proxy["password"] = parsed.password or ""
+        return proxy
+    return None
+
+
 def browser_login_export(profile_dir=None, timeout=300, on_status=None,
                          browser_order=("msedge", "chrome")):
     """用 Playwright 驱动系统已装 Edge/Chrome 的独立资料目录，登录后导出 cookies 项列表。
@@ -83,11 +102,17 @@ def browser_login_export(profile_dir=None, timeout=300, on_status=None,
         if on_status:
             on_status(message)
 
+    proxy = _env_browser_proxy()
+
     def launch(pw, channel, headless):
-        return pw.chromium.launch_persistent_context(
-            user_data_dir=str(profile), channel=channel, headless=headless,
-            viewport={"width": 1280, "height": 860},
-            args=["--no-first-run", "--no-default-browser-check"])
+        kwargs = {
+            "user_data_dir": str(profile), "channel": channel, "headless": headless,
+            "viewport": {"width": 1280, "height": 860},
+            "args": ["--no-first-run", "--no-default-browser-check"],
+        }
+        if proxy:
+            kwargs["proxy"] = proxy
+        return pw.chromium.launch_persistent_context(**kwargs)
 
     def logged_items(ctx):
         try:
