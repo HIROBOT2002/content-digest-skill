@@ -281,10 +281,10 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 1. **定版本与范围**
    - 锁定作品、媒介、版本（原作与改编分别记，不互相替证）与目标问题。
    - **给了原始素材（原文、章节、字幕、正文文件等）：先读完所给全部范围**，不做抽样、不用检索代替通读；超出单次上下文就分批读到底（读法见下节）。
-   - 只有未给原始素材、只能靠公开资料时，才按 `references/03-source-adaptation.md` §2.1／2.2 分层抽样。
+   - 只有未给原始素材、只能靠公开资料时，才按 `references/work_guides.md`「二、媒介差异、抽样与影视转译」§2.1／2.2 分层抽样。
    - 记下实际读到的章、集、场；不把目录覆盖当作正文覆盖。
 2. **找信息源**：按下面的优先级取料；先取最能检验当前判断的那一件；只给作品名时先查可核验的公开资料，冷门或材料不足时列出缺口，请用户补相关章节、字幕、片段或合法链接；拿不到就把结论限在材料撑得住的范围，不猜细节。没看画面不分析剪辑、表演。
-3. **按十六维提炼**：用 `references/01-framework.md` 查漏。每条发现只归最相关的一维，写「作品做了什么、为何可能有效、在什么条件下才成立」；作品事实、主创说法、分析推断、迁移建议分开写。**定位（章、集、场、时间码）记在底稿或章卡里，不写进笔记正文。**
+3. **按十六维提炼**：用 `references/work_framework.md` 查漏。每条发现只归最相关的一维，写「作品做了什么、为何可能有效、在什么条件下才成立」；作品事实、主创说法、分析推断、迁移建议分开写。**定位（章、集、场、时间码）记在底稿或章卡里，不写进笔记正文。**
 4. **收成可试的写法**：只把值得复用的机制收进 D15，写清适用场景、具体动作、失效条件与换皮后剩下的机制；不重述前文桥段，不凑卡片或变体。
 5. **验收交付**：按 `references/work_note_template.md` 四条验收逐项核对——结构、证据、分量、可用性；删除套话与重复摘要；笔记与底稿如有出入，以核实后的事实为准。交付路径与命名见下表。
 
@@ -298,7 +298,7 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 | 四级 | 二手汇编（长评、剧情梗概、考据帖） | 只作线索与旁证；多处同源转抄按「一簇」计，不叠加成多源 |
 | 五级 | 论坛、弹幕、社区讨论 | 只用于「读者批评」的定性线索，注明出处、日期与样本量级 |
 
-- 冷门缺料：先列「已知／未知」，再按 `references/03-source-adaptation.md` §7 开索取单（要什么、为什么缺、拿到后补哪几维）。
+- 冷门缺料：先列「已知／未知」，再按 `references/work_guides.md`「二、媒介差异、抽样与影视转译」§7 开索取单（要什么、为什么缺、拿到后补哪几维）。
 - 影视改编若指原作：原作与改编分别标层，不拿原作情节替改编画面作证。
 
 ### 长文通读工作法
@@ -328,11 +328,10 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 
 ### 按需读取（内容作品）
 
-- [十六维框架](references/01-framework.md)：各节拆什么、事实与机制的常用切口。
-- [类型与受众](references/02-genre-context.md)：分析特定受众、类型或平台反应时用；经验不是跨媒介定律。
-- [媒介、抽样与取证](references/03-source-adaptation.md)：主张配源、公开源边界、冷门补料、不同媒介定位。
-- [评分与结构化质量门](references/04-scoring-quality.md)、[字段规范](references/05-schemas.md)：输出评分、专项附件或 JSON 时用。
-- 结构化模板：[报告](assets/report_template.md)、[知识卡](assets/card_template.md)、[知识包](assets/knowledge_pack_template.json)；[示例报告](assets/example_output.md) 与 [示例知识包](assets/example_pack.json) 用于验证原格式，不是默认笔记范式。
+- [十六维框架与字段字典](references/work_framework.md)：各节拆什么、应提取的信息、可记录字段与常用切口。
+- [类型语境、媒介取证、评分与质量门](references/work_guides.md)：类型 / 受众 / 平台判断（「一」）；媒介差异、抽样、影视转译与取证（「二」）；评分锚点、证据规则、原创边界与质量门（「三」）。
+- [结构化输出字段规范](references/work_schemas.md)：JSON 知识包 / 知识卡 / 六张账本 / 质量检查结构，输出评分、专项附件或 JSON 时用。
+- [结构化模板与完成品示例](assets/work_templates.md)：拆解报告模板、知识卡模板、完成品节选；[示例知识包](assets/work_example_pack.json) 可通过 `python scripts/validate_pack.py <json>` 校验，不是默认笔记范式。
 
 ## 保存笔记（内容知识笔记）
 

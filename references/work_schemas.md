@@ -1,4 +1,4 @@
-# 05 · 知识包与知识卡字段规范
+# 作品参考：知识包与知识卡字段规范
 
 > 何时加载：生成、修改或校验 `02_知识包.json`、知识卡、六张账本时读取。
 > 机器校验：`python scripts/validate_pack.py <知识包.json>`。校验失败必须修复后重新校验；不允许带错交付。
@@ -101,7 +101,7 @@ D15_tropes_transfer
 | `deep` | D00–D15 全部 |
 | `targeted` | 用户指定的 1–3 个模块，键名必须有效 |
 
-**`data` 内部字段**：见 `01-framework.md` 各维度“可记录字段”。校验脚本不强制每个子字段都存在，但 `data` 必须是非空对象，且应覆盖该维度的核心字段；缺失字段用 `null`、空数组或说明性文字，不要删掉结构。
+**`data` 内部字段**：见 `work_framework.md` 各维度“可记录字段”。校验脚本不强制每个子字段都存在，但 `data` 必须是非空对象，且应覆盖该维度的核心字段；缺失字段用 `null`、空数组或说明性文字，不要删掉结构。
 
 **`evidence_refs` 规则**：
 
@@ -110,6 +110,8 @@ D15_tropes_transfer
 - 快拆/专项若无材料，允许 `evidence_refs: []`，但 `confidence` 必须为 `medium` 或 `low`，并在 `summary` 或 `risks` 说明“无原文，仅基于公开信息/模型知识”。
 
 ## 4. `scores` 结构
+
+> 评分目的与 1–5 分锚点见 `work_guides.md`「三、评分、证据规则与质量门」§1–2；本节只定义 JSON 结构。
 
 ```json
 {
@@ -244,6 +246,6 @@ D15_tropes_transfer
 
 ## 8. 模板与示例
 
-- 空白骨架：`assets/knowledge_pack_template.json`
-- 迷你完成品：`assets/example_output.md`（虚构样本，仅展示格式）
-- 校验命令：`python scripts/validate_pack.py <path-to-json>`
+- 输出模板（拆解报告 / 知识卡 / 完成品节选）：`assets/work_templates.md`
+- 可校验示例：`assets/work_example_pack.json`（完整 quick 模式示例，虚构样本，`validate_pack.py` 应 PASS）
+- 自建知识包：按本文 §1–7 填写；校验命令 `python scripts/validate_pack.py <path-to-json>`

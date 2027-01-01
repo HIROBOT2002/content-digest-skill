@@ -67,7 +67,7 @@ The full writing spec for **knowledge notes** (ordinary / K-type templates, clas
 
 **Note aggregation (N:1)**: one or more local notes (md / txt / html / docx / pdf) are extracted with `scripts/ingest_notes.py` and merged into one note with minimal knowledge compression; rules are in `references/note_template.md`「笔记聚合（N:1）」.
 
-**Work-inspiration notes (D00–D15)**: novels / films / series / animation / comics follow [`references/work_note_template.md`](references/work_note_template.md): by default a single `# 《Work Title》-Author/Director` plus sixteen sections (D00 meta, D01 promise, D02 world, D03 theme, D04 character arc, D05 relations & antagonists, D06 plot structure, D07 opening, D08 serial engine, D09 pacing & payoffs, D10 conflict & suspense, D11 emotion & expectation, D12 narration & style, D13 chapter craft, D14 reception data, D15 trope transfer) + source & boundaries; no plot recap, no chapter numbers / timecodes in the body, and knowledge-note length caps do not apply. Structured report / knowledge card / scoring / JSON knowledge pack are on demand via `assets/` templates, with JSON validated by `scripts/validate_pack.py`.
+**Work-inspiration notes (D00–D15)**: novels / films / series / animation / comics follow [`references/work_note_template.md`](references/work_note_template.md): by default a single `# 《Work Title》-Author/Director` plus sixteen sections (D00 meta, D01 promise, D02 world, D03 theme, D04 character arc, D05 relations & antagonists, D06 plot structure, D07 opening, D08 serial engine, D09 pacing & payoffs, D10 conflict & suspense, D11 emotion & expectation, D12 narration & style, D13 chapter craft, D14 reception data, D15 trope transfer) + source & boundaries; no plot recap, no chapter numbers / timecodes in the body, and knowledge-note length caps do not apply. Structured report / knowledge card / scoring / JSON knowledge pack are on demand via `assets/work_templates.md`, with JSON validated by `scripts/validate_pack.py`.
 
 ## Installation
 
@@ -248,17 +248,12 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── work_note_template.md    # work-inspiration note template: D00–D15 + writing rules and acceptance
 │   ├── platform_notes.md        # platform differences (Bilibili / Xiaohongshu / Xueqiu) and troubleshooting
 │   ├── prompt_templates.md      # knowledge-note guides: method summary / Q&A mode / long-material handling
-│   ├── 01-framework.md          # 16-dimension framework and field dictionary for works
-│   ├── 02-genre-context.md      # genre context and judgment conventions
-│   ├── 03-source-adaptation.md  # medium differences, sampling, film-to-fiction transfer
-│   ├── 04-scoring-quality.md    # scoring, evidence rules, and quality gates
-│   └── 05-schemas.md            # knowledge-pack and knowledge-card schemas
+│   ├── work_framework.md        # 16-dimension framework and field dictionary for works
+│   ├── work_guides.md           # genre context, source sampling / film transfer, scoring & quality gates
+│   └── work_schemas.md          # knowledge-pack / card / ledger / quality-check schemas
 ├── assets/
-│   ├── report_template.md       # structured breakdown report template (on demand)
-│   ├── card_template.md         # knowledge card template (on demand)
-│   ├── knowledge_pack_template.json  # JSON knowledge pack template (on demand)
-│   ├── example_output.md        # example report (fictional sample)
-│   └── example_pack.json        # example knowledge pack
+│   ├── work_templates.md        # breakdown report template, card template, finished example (on demand)
+│   └── work_example_pack.json   # validatable example knowledge pack (fictional sample)
 ├── scripts/
 │   ├── setup_check.py           # dependency and capability check
 │   ├── download.py              # subtitles / audio / video (yt-dlp for Bilibili videos) + post dispatch (Bilibili / Xiaohongshu / Xueqiu)

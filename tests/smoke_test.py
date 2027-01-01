@@ -506,7 +506,7 @@ def test_note_template():
 
 
 def test_work_notes():
-    """内容作品灵感笔记（原 content-digest-2）并入：模板、参考、资产与 validate_pack 校验。"""
+    """内容作品灵感笔记：模板、合并后的参考、模板 / 示例与 validate_pack 校验。"""
     skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     work_tpl_path = ROOT / "references" / "work_note_template.md"
     work_tpl = work_tpl_path.read_text(encoding="utf-8") if work_tpl_path.is_file() else ""
@@ -536,33 +536,50 @@ def test_work_notes():
         "blocks={0} D missing={1}".format(len(blocks), missing_d or "none"),
     )
 
-    # 2) 参考文件、资产与交叉引用
-    refs = ["01-framework.md", "02-genre-context.md", "03-source-adaptation.md",
-            "04-scoring-quality.md", "05-schemas.md"]
-    assets = ["report_template.md", "card_template.md", "knowledge_pack_template.json",
-              "example_output.md", "example_pack.json"]
+    # 2) 合并后的参考（4 个）+ 模板 / 示例（2 个）；旧拆分文件已删除且无残留引用
+    ref_names = ["work_note_template.md", "work_framework.md", "work_guides.md", "work_schemas.md"]
+    asset_names = ["work_templates.md", "work_example_pack.json"]
     ref_texts = {name: (ROOT / "references" / name).read_text(encoding="utf-8")
-                 for name in refs if (ROOT / "references" / name).is_file()}
-    missing_files = [name for name in refs if name not in ref_texts] + \
-                    [name for name in assets if not (ROOT / "assets" / name).is_file()]
+                 for name in ref_names if (ROOT / "references" / name).is_file()}
+    templates_text = ((ROOT / "assets" / "work_templates.md").read_text(encoding="utf-8")
+                      if (ROOT / "assets" / "work_templates.md").is_file() else "")
+    missing_files = [name for name in ref_names if name not in ref_texts] + \
+                    [name for name in asset_names if not (ROOT / "assets" / name).is_file()]
+    old_names = ["01-framework.md", "02-genre-context.md", "03-source-adaptation.md",
+                 "04-scoring-quality.md", "05-schemas.md", "report_template.md",
+                 "card_template.md", "example_output.md", "knowledge_pack_template.json",
+                 "example_pack.json"]
+    old_left = [n for n in old_names
+                if (ROOT / "references" / n).exists() or (ROOT / "assets" / n).exists()]
+    fw = ref_texts.get("work_framework.md", "")
+    guides = ref_texts.get("work_guides.md", "")
+    schemas = ref_texts.get("work_schemas.md", "")
     refs_ok = (
-        not missing_files
-        and len(ref_texts) == 5
-        and "# 01 · 十六维拆解框架与字段字典" in ref_texts.get("01-framework.md", "")
-        and "# 02 · 类型语境与判断口径" in ref_texts.get("02-genre-context.md", "")
-        and "# 03 · 媒介差异、抽样与影视转译" in ref_texts.get("03-source-adaptation.md", "")
-        and "# 04 · 评分、证据规则与质量门" in ref_texts.get("04-scoring-quality.md", "")
-        and "# 05 · 知识包与知识卡字段规范" in ref_texts.get("05-schemas.md", "")
-        and "work_note_template.md" in ref_texts.get("01-framework.md", "")
-        and "work_note_template.md" in ref_texts.get("04-scoring-quality.md", "")
-        and "../note_template.md" not in ref_texts.get("01-framework.md", "")
-        and "../note_template.md" not in ref_texts.get("04-scoring-quality.md", "")
+        not missing_files and not old_left
+        and "# 作品参考：十六维拆解框架与字段字典" in fw
+        and "work_note_template.md" in fw and "work_schemas.md" in fw
+        and "work_guides.md" in fw
+        and "# 作品参考：类型语境、媒介取证与评分质量" in guides
+        and "## 一、类型语境与判断口径" in guides
+        and "## 二、媒介差异、抽样与影视转译" in guides
+        and "## 三、评分、证据规则与质量门" in guides
+        and "work_note_template.md" in guides and "work_schemas.md" in guides
+        and "# 作品参考：知识包与知识卡字段规范" in schemas
+        and "work_framework.md" in schemas and "work_guides.md" in schemas
+        and "assets/work_templates.md" in schemas
+        and "assets/work_example_pack.json" in schemas
+        and "# 作品灵感笔记 · 结构化输出模板与示例" in templates_text
+        and "## 一、拆解报告模板（Markdown）" in templates_text
+        and "## 二、知识卡模板（Markdown）" in templates_text
+        and "## 三、完成品示例（虚构样本）" in templates_text
+        and "| D00 |" in templates_text and "| D15 |" in templates_text
+        and "### KB-YYYYMMDD-NNN" in templates_text
         and "def validate_pack(" in (ROOT / "scripts" / "validate_pack.py").read_text(encoding="utf-8")
     )
     check(
-        "作品笔记参考与资产齐全：01–05 参考（01/04 指向 work_note_template）、报告 / 知识卡 / 知识包模板与示例",
+        "作品笔记文件减法后齐全：4 个参考（模板 / 框架 / 指南 / 规范）+ 模板与示例 2 个；旧拆分文件已清理、引用已更新",
         refs_ok,
-        "missing={0}".format(missing_files or "none"),
+        "missing={0} old_left={1}".format(missing_files or "none", old_left or "none"),
     )
 
     # 3) SKILL 双主线与入口
@@ -570,24 +587,32 @@ def test_work_notes():
         "## 两条主线（先按任务分流）" in skill_text
         and "## 内容作品灵感笔记（D00–D15）" in skill_text
         and "references/work_note_template.md" in skill_text
-        and "references/01-framework.md" in skill_text
-        and "references/05-schemas.md" in skill_text
-        and "assets/example_pack.json" in skill_text
+        and "references/work_framework.md" in skill_text
+        and "references/work_guides.md" in skill_text
+        and "references/work_schemas.md" in skill_text
+        and "assets/work_templates.md" in skill_text
+        and "assets/work_example_pack.json" in skill_text
         and "scripts/validate_pack.py" in skill_text
         and "拆解这部作品" in skill_text
         and "长文通读工作法" in skill_text
         and "## 保存笔记（内容知识笔记）" in skill_text
         and "## 工作流程（内容知识笔记）" in skill_text
+        and not any(n in skill_text for n in ("01-framework", "02-genre-context",
+                                             "03-source-adaptation", "04-scoring-quality",
+                                             "05-schemas", "report_template",
+                                             "card_template", "knowledge_pack_template"))
     )
-    check("SKILL.md 双主线：知识笔记 / 作品灵感笔记分流与作品流程、参考、资产入口齐全", skill_ok)
+    check("SKILL.md 双主线：知识笔记 / 作品灵感笔记分流；作品流程只引用合并后的 4 参考 + 2 资产", skill_ok)
 
-    # 4) validate_pack 行为：示例通过、空白模板不通过、--help 可用
+    # 4) validate_pack 行为：示例通过、不完整结构 / 坏 JSON / 缺文件退出 1、--help 可用
     with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
         tmp = Path(tmp)
         proc_help = run([sys.executable, SCRIPTS / "validate_pack.py", "--help"])
-        proc_ok = run([sys.executable, SCRIPTS / "validate_pack.py", ROOT / "assets" / "example_pack.json"])
-        proc_bad = run([sys.executable, SCRIPTS / "validate_pack.py",
-                        ROOT / "assets" / "knowledge_pack_template.json"])
+        proc_ok = run([sys.executable, SCRIPTS / "validate_pack.py",
+                       ROOT / "assets" / "work_example_pack.json"])
+        incomplete = tmp / "incomplete.json"
+        incomplete.write_text(json.dumps({"schema_version": "1.0", "mode": "quick"}), encoding="utf-8")
+        proc_incomplete = run([sys.executable, SCRIPTS / "validate_pack.py", incomplete])
         bad_json = tmp / "bad.json"
         bad_json.write_text("{not json", encoding="utf-8")
         proc_json = run([sys.executable, SCRIPTS / "validate_pack.py", bad_json])
@@ -596,13 +621,13 @@ def test_work_notes():
             proc_help.returncode == 0 and "usage" in (proc_help.stdout or "").lower()
             and proc_ok.returncode == 0 and "PASS:" in (proc_ok.stdout or "")
             and "mode=quick" in (proc_ok.stdout or "")
-            and proc_bad.returncode == 1 and "FAILED:" in (proc_bad.stderr or "")
+            and proc_incomplete.returncode == 1 and "FAILED:" in (proc_incomplete.stderr or "")
             and proc_json.returncode == 1 and "invalid json" in (proc_json.stderr or "").lower()
             and proc_missing.returncode == 1 and "not found" in (proc_missing.stderr or "").lower()
         )
-    check("validate_pack.py：示例知识包 PASS、空白模板 FAILED、坏 JSON / 缺文件退出 1、--help 可用",
+    check("validate_pack.py：示例知识包 PASS、不完整结构 / 坏 JSON / 缺文件退出 1、--help 可用",
           validate_ok,
-          "ok={0} bad={1}".format(proc_ok.returncode, proc_bad.returncode))
+          "ok={0} incomplete={1}".format(proc_ok.returncode, proc_incomplete.returncode))
 
 
 def test_download_commands_and_cookies():
