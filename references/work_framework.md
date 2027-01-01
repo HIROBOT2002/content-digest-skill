@@ -1,7 +1,7 @@
-# 作品参考：十六维拆解框架与字段字典
+# 作品参考：十六维拆解框架
 
-> 何时加载：开始任何拆解任务时。与 `SKILL.md` 的五步工作流配合使用；先锁定 D00 范围，再逐维执行。默认灵感笔记的每节写法以 `work_note_template.md` 为准，本文件的字段与 `snake_case` 命名只在结构化交付（报告、知识卡、JSON）里使用。
-> 读取方式：每个维度按“定义—应提取的信息—可记录字段—对内容创作与知识库的价值”执行；字段采用 `snake_case`，可直接映射为 JSON 知识包；`[]` 表示数组，`?` 表示可选。完整 JSON 结构见 `work_schemas.md`。
+> 何时加载：开始任何拆解任务时。与 `SKILL.md` 的作品灵感笔记流程配合使用；先锁定 D00 范围，再逐维执行。默认灵感笔记的每节写法以 `work_note_template.md` 为准，本文件给出每维的定义、应提取的信息与判断价值。
+> 读取方式：每个维度按「定义—应提取的信息—对内容创作与知识库的价值」执行；按需跳读，不必逐项填表。
 
 ## D00 元信息与平台坐标
 
@@ -15,30 +15,6 @@
 - 市场表现：追读、首订、均订、高订、月票、评分、榜单、改编情况等；注明时间点和来源，查不到就写"未知"。
 - 拆解边界：实际覆盖了哪些章节/集数，省略了哪些部分，是否包含结局剧透，材料来自原文、字幕、笔记还是二手转述。
 - 版本差异：小说与影视/漫画改编有哪些关键差异，本次以哪版为准。
-
-**可记录字段**：
-
-```text
-D00_meta.data
-  work_id: string
-  title: string
-  original_title?: string
-  creator: string
-  year?: number
-  source_type: "novel" | "film" | "tv" | "anime" | "comic" | "other"
-  version_note?: string
-  status?: string
-  genre_primary: string            # 内容大类
-  genre_secondary?: string
-  platform_tags: string[]
-  scale: { words?: number, chapters?: number, volumes?: number, seasons?: number, episodes?: number, runtime_min?: number }
-  logline: string
-  audience?: string
-  release_cadence?: string
-  data_snapshot: { metric: string, value: string, as_of?: string, source?: string, verified: boolean }[]
-  coverage: { covered: string[], omitted: string[], completion: "full" | "partial" | "sample", spoiler_level: "none" | "partial" | "full" }
-  materials: string[]
-```
 
 **对内容创作与知识库的价值**：
 
@@ -61,20 +37,6 @@ D00_meta.data
 - 差异点：与同类作品相比，哪个点让读者"非看这本不可"；是设定新、组合新、人物新、情绪新，还是执行更强。
 - 承诺漂移：中途是否换过卖点、加过卖点；原有承诺是否仍然兑现，读者是否因此流失。
 
-**可记录字段**：
-
-```text
-D01_positioning.data
-  logline: string
-  elevator_pitch: string
-  formula: string                  # 题材外壳 + 设定/金手指 + 主角目标 + 情绪价值
-  reader_promises: { promise: string, priority: 1..5, evidence_refs: string[] }[]
-  differentiators: { point: string, moat: "强" | "中" | "弱", evidence_refs: string[] }[]
-  comparables: { title: string, similarity: string, difference: string }[]
-  promise_delivery: { channel: "书名" | "简介" | "开篇" | "前期章节", how: string, consistent: boolean, evidence_refs: string[] }[]
-  promise_drift?: { occurred: boolean, from: string, to: string, effect: string, evidence_refs: string[] }
-```
-
 **对内容创作与知识库的价值**：
 
 - 内容平台是"先点开、再追读、再订阅"的市场，读者首先买的是一个清晰承诺，而不是作者的文笔自嗨。很多新书失败，不是句子不好，而是承诺模糊、开篇没兑现、或者兑现的东西不是读者想要的。
@@ -96,22 +58,6 @@ D01_positioning.data
 - 故事发动机：每条设定能自动生产什么冲突、什么职业/身份、什么稀缺资源、什么地图边界、什么道德两难。
 - 延展性：还有哪些未开放区域、未揭示层级、未登场势力，足以支撑百万字长篇；哪些设定已经快被榨干。
 - 规则的成本与一致性：力量是否有代价，外挂是否有限制，社会是否按规则作出反应，还是只在对主角有利时生效。
-
-**可记录字段**：
-
-```text
-D02_world.data
-  stage: { era: string, geography: string[], civilization: string, aesthetic_motifs: string[], daily_texture: string, spectacle: string[] }
-  rules: { rule_id: string, type: "power" | "social" | "economic" | "taboo" | "tech", statement: string, cost: string, limit: string, who_controls: string, conflict_it_generates: string, first_reveal_ref: string }[]
-  power_system?: { name: string, tiers: string[], advancement: string, bottleneck: string, resource_currency: string[], side_effects: string[], hidden_tiers: string[] }
-  factions_overview: { name: string, type: string, goal: string, resource: string, relation: string }[]
-  economy: { scarce_resources: string[], exchange_mechanism: string, who_profits: string[], black_market?: string }
-  history: { period: string, event: string, consequence_now: string, evidence_ref: string }[]
-  current_crisis: string
-  hidden_truth?: string
-  story_engines: { engine: string, generated_conflict: string, generated_payoff: string, evidence_refs: string[] }[]
-  expansiveness: { unopened_maps: string[], unrevealed_layers: string[], exhaustion_risk: "低" | "中" | "高" }
-```
 
 **对内容创作与知识库的价值**：
 
@@ -137,24 +83,6 @@ D02_world.data
 - 情绪基调：热血、冷峻、悲壮、荒诞、残酷、温情、幽默、希望感各占多少；黑暗与光明的配比。
 - 说教风险：人物是否频繁发表议论，故事是否用剧情证明了主题，还是只靠台词宣布。
 
-**可记录字段**：
-
-```text
-D03_theme.data
-  central_question: string
-  thesis: string
-  antithesis: string
-  subthemes: string[]
-  philosophical_sources: string[]   # 思想资源/价值体系，可写“强者伦理”“契约精神”“道家避世”等
-  human_nature_assumption: string   # 对人性、权力、正义的基本假设
-  value_ladder: { rank: number, value: string, rewarded_when: string, punished_when: string, evidence_refs: string[] }[]
-  carriers: { carrier_type: "protagonist_choice" | "villain_mirror" | "supporting_fate" | "world_rule" | "motif" | "ritual", carrier: string, how_it_tests_theme: string, evidence_refs: string[] }[]
-  dilemmas: { situation: string, choice_a: string, choice_b: string, cost: string, what_it_proves: string, evidence_refs: string[] }[]
-  tone: { dominant: string, humor: 1..5, darkness: 1..5, romance_weight: 1..5, violence: 1..5, hope_level: 1..5 }
-  resonance_hypothesis: string     # 为什么可能引起目标读者共鸣
-  preaching_risk: { level: 1..5, note: string }
-```
-
 **对内容创作与知识库的价值**：
 
 - 主题决定"什么回报让读者觉得值"。如果作品的价值排序是"尊严、担当、掌控命运"，那么主角靠实力赢得尊重、保护身边人、打破不公，会形成情绪闭环；如果价值排序混乱，爽点再密也会显得空。
@@ -179,28 +107,6 @@ D03_theme.data
 - 叙事功能：推动者、阻碍者、镜像、见证者、奖励、信息源、喜剧调节；是否只是工具人。
 - 读者吸引力：代入点（普通人的困境）、慕强点（能力/决断/格局）、品德锚点（护短/守信/不欺弱）、反差点、幽默点。
 
-**可记录字段**：
-
-```text
-D04_characters.data
-  characters: {
-    char_id: string,
-    name: string,
-    role: "protagonist" | "deuteragonist" | "antagonist" | "mentor" | "love_interest" | "rival" | "ally" | "foil" | "minor",
-    one_line: string,
-    appearance_markers: string[],
-    voice_markers: string[],
-    initial_state: { status: string, power: string, resources: string[], wound: string, flaw: string, misbelief: string, secret?: string, moral_line: string },
-    desire: { external_goal: string, internal_need: string, stakes: string, deadline?: string },
-    arc: { type: "positive" | "negative" | "redemption" | "disillusion" | "flat" | "tragic" | "other", beats: { stage: string, event_ref: string, choice: string, cost: string, state_change: string }[], end_state: string },
-    ability_growth?: { from: string, to: string, mechanism: string, cost: string, visible_markers: string[] },
-    functions: ("driver" | "obstacle" | "mirror" | "witness" | "reward" | "information" | "comic_relief")[],
-    reader_appeal: ("identification" | "competence" | "protectiveness" | "contrast" | "humor" | "agency")[],
-    relationships: { target: string, type: string, dynamic: string, turn_ref?: string }[],
-    evidence_refs: string[]
-  }[]
-```
-
 **对内容创作与知识库的价值**：
 
 - 目标读者需要一个"能代入、能佩服、值得跟"的主角：起点可以普通甚至狼狈，但不能长期窝囊；可以利己，但要有底线；可以慢热，但要在关键处做决定。这个维度把"讨喜"拆成可操作的代入点、能力点、品德锚点和反差点。
@@ -223,18 +129,6 @@ D04_characters.data
 - 关系转折：盟友如何变敌人，敌人如何变盟友，背叛与忠诚的代价是什么。
 - 组织模式：主角是独行侠、小队核心、家族成员、宗门弟子、公司老板还是国家统治者；组织经营带来哪些回报与风险。
 
-**可记录字段**：
-
-```text
-D05_relations.data
-  relation_edges: { edge_id: string, from: string, to: string, type: string, public: string, private_truth?: string, asymmetry: string, leverage?: string, turn_refs: string[], end_state: string, evidence_refs: string[] }[]
-  factions: { faction_id: string, name: string, level: string, ideology: string, resources: string[], territory?: string, internal_conflict: string, allies: string[], enemies: string[], narrative_function: string }[]
-  antagonist_ladder: { tier: "unit" | "volume" | "stage" | "final", name: string, faction?: string, scope: string, threat_level: 1..5, goal: string, method: string, value_clash: string, protagonist_response: string, defeat_payoff: string, end_ref: string }[]
-  witnesses: { char_id: string, function: "围观" | "传声" | "捧哏" | "评价" | "保护" | "背叛", key_scenes: string[] }[]
-  relationship_turns: { edge_id: string, from_state: string, trigger: string, to_state: string, cost: string, evidence_refs: string[] }[]
-  organization_mode: { mode: "独行" | "小队" | "家族" | "宗门" | "公司" | "国家" | "other", stages: string[], payoffs: string[] }
-```
-
 **对内容创作与知识库的价值**：
 
 - 很多核心爽点本质上是关系性的："莫欺少年穷"需要见证者，"护短"需要被保护的人，"兄弟情"需要共同经历，"收服"需要对手先不服，"身份揭露"需要曾经看轻他的人在场。画清关系网，才知道爽点该在谁面前兑现。
@@ -256,22 +150,6 @@ D05_relations.data
 - 因果链审计：事件之间是"因为/所以"还是"然后/然后"；关键转折是主角选择的结果，还是巧合、天降、敌方降智。
 - 升级阶梯：赌注、舞台、对手、认知、力量、关系范围如何逐卷扩大；是否出现"越写越小"的倒退。
 - 比例：主线推进、支线、日常/过渡各占多少；是否存在长期脱离主线的"副本游记"。
-
-**可记录字段**：
-
-```text
-D06_plot.data
-  main_question: string
-  main_goal: string
-  central_conflict: string
-  final_test: string
-  beats: { beat_id: string, name: string, stage: string, ref: string, event: string, choice: string, consequence: string, function: string, stakes_change: string }[]
-  volumes: { volume_id: string, range_ref: string, goal: string, entry_state: string, new_elements: { map?: string, characters?: string[], power?: string, rules?: string }, mini_boss?: string, midpoint?: string, climax: string, exit_state: string, next_hook: string, mainline_progress: string }[]
-  subplots: { subplot_id: string, type: string, question: string, starts_ref: string, escalates: string[], intersects_main_ref: string, resolves_ref: string, contribution: ("obstacle" | "resource" | "mirror" | "emotion" | "theme" | "breath")[], delete_test: string }[]
-  escalation_ladder: { stage: string, stakes: string, scope: string, opponent: string, knowledge: string, power: string, relationship: string }[]
-  causality_audit: { weak_link: string, why: string, fix_suggestion: string }[]
-  proportions: { mainline: string, subplots: string, daily: string, note: string }
-```
 
 **对内容创作与知识库的价值**：
 
@@ -297,21 +175,6 @@ D06_plot.data
 - 主角能动性：第一章里主角是否做了至少一个带有目标、判断或代价的选择；还是全程被动挨打/被旁白解释。
 - 慢热补偿：如果开篇不靠快速爽点，它用什么替代？强文风、强悬念、强人物魅力、强情绪共鸣，还是独特世界奇观？补偿是否足够撑过前几章。
 
-**可记录字段**：
-
-```text
-D07_opening.data
-  promise_channels: { channel: "书名" | "封面" | "简介" | "开场", hook: string, evidence_ref: string }[]
-  first_300: { who: string, want: string, obstacle: string, tone: string, anomaly: string, hook: string, evidence_ref: string }
-  chapters: { ref: string, new_goal: string, obstacle: string, new_info: string, golden_finger_signal?: string, payoff_or_promise: string, end_hook_type: string, intensity: 1..5 }[]
-  first_payoff: { type: string, at_ref: string, setup: string, delivery: string, intensity: 1..5 }
-  reader_question_stack: { question: string, raised_ref: string, answered_ref?: string, still_open_at?: string }[]
-  info_load: { proper_nouns_count?: number, exposition_ratio: "低" | "中" | "高", flashback: boolean, pov_switches: number, drop_risk: "低" | "中" | "高" }
-  agency_signals: { choice: string, ref: string, what_it_shows: string }[]
-  slow_burn_compensation?: string[]
-  drop_risks: { risk: string, ref: string, why: string, fix: string }[]
-```
-
 **对内容创作与知识库的价值**：
 
 - 在内容平台，读者和编辑往往在前几千字到前几章就决定要不要继续给机会。开篇不是"把世界观讲清楚"，而是"让读者迅速知道主角是谁、为什么值得看、这本书能给他什么体验"。
@@ -335,22 +198,6 @@ D07_opening.data
 - 组织经营：从独行到小队/家族/宗门/公司/国家的阶段；招人、建设、分配、护短、扩张、内部矛盾带来的回报与风险。
 - 通胀控制：新对手如何保持威胁；旧能力如何不变成万能作弊；失败、代价、克制、时间压力如何限制主角。
 
-**可记录字段**：
-
-```text
-D08_engine.data
-  core_loop: { trigger: string, goal: string, action: string, obstacle: string, reward: string, upgrade: string, new_threshold: string, period_chapters?: string, evidence_refs: string[] }
-  loop_variants: { variant: string, change: string, effect: string }[]
-  cheat?: { name: string, type: string, grant: string, function: string, cost: string, limit: string, cooldown?: string, exposure_risk: string, reveal_ref?: string, why_only_protagonist: string, collapse_risk: string }
-  progression: { tiers: { name: string, requirements: string, resources: string[], bottleneck: string, typical_span?: string, visible_proof: string, first_ref?: string }[], currencies: string[] }
-  resource_economy: { scarce: string[], converters: string[], controllers: string[], inflation_risk: "低" | "中" | "高" }
-  maps: { map_id: string, entry_ref?: string, exit_ref?: string, rules: string, resources: string[], factions: string[], boss?: string, aesthetic: string, new_power?: string, exit_condition: string }[]
-  instances: { instance_id: string, type: string, objective: string, rules: string, crew: string[], twist: string, boss?: string, reward: string, cost: string, aftermath: string, mainline_effect: string, repeat_risk: "低" | "中" | "高" }[]
-  organization?: { enabled: boolean, stages: string[], payoffs: string[], risks: string[] }
-  sustain_controls: string[]
-  exhaustion_signals: { signal: string, ref: string }[]
-```
-
 **对内容创作与知识库的价值**：
 
 - 这是长篇连载和"两小时电影"最根本的差别所在：读者要追几百章、几百万字，作品必须有一个能反复运转、又不断升级的循环。拆解这个循环，比摘抄某个"系统面板"设定有用得多。
@@ -373,22 +220,6 @@ D08_engine.data
 - "水"的诊断：重复信息、原地打转、无目标对话、无代价战斗、无效换地图、反复复述心理活动、只堆设定不推进。
 - 加码方式：同一种爽点如何升级——对手更强、见证者层级更高、代价更大、方式更新、余韵更长；是否只是把数值换大。
 
-**可记录字段**：
-
-```text
-D09_pacing_payoffs.data
-  beat_map: { ref: string, tension: 1..5, emotion: string, beat_type: string, function: string, one_line: string }[]
-  payoffs: {
-    payoff_id: string, type: string, setup_refs: string[], promise: string, obstacle: string, action: string,
-    witnesses: string[], reaction: string, reward: string, cost: string, aftertaste: string,
-    novelty: 1..5, intensity: 1..5, gap_since_last_same_type?: string, evidence_refs: string[]
-  }[]
-  cycle_metrics: { avg_gap_all?: string, avg_gap_volume_climax?: string, longest_no_payoff_gap?: string, payoff_count_by_type?: Record<string, number>, quiet_scene_functions: string[] }
-  release_design: { pressure_type: string, pressure_refs: string[], release_ref: string, ratio: string, fairness: string }[]
-  inflation_notes: string[]
-  water_signals: { signal: string, ref: string, fix: string }[]
-```
-
 **对内容创作与知识库的价值**：
 
 - 平台按章售卖阅读期待，读者需要在合理间隔内获得"可感回报"，否则再宏大的设定也会被弃。爽点账本把"爽"从直觉变成可设计、可检查、可迭代的结构。
@@ -410,18 +241,6 @@ D09_pacing_payoffs.data
 - 钩子：章末、场景末、卷末钩子的类型（危机、谜题、决定、逆转、新信息、新人物/新地图、倒计时、情感债务、承诺兑现前的最后一拍）；强度与后续兑现。
 - 伏笔账本：埋设点、公平线索、回收点、间隔；是否"机械降神""挖坑不填""吃书"。
 - 信息释放审计：每一次揭露是否改变读者对人物/世界/主线的理解，还是只是又解释了一段设定。
-
-**可记录字段**：
-
-```text
-D10_conflict_suspense.data
-  conflicts: { conflict_id: string, level: "internal" | "interpersonal" | "organizational" | "societal" | "world" | "fate", parties: string[], goals: string[], stakes: string, dilemma: string, escalation_steps: string[], resolution_ref?: string, cost: string, evidence_refs: string[] }[]
-  suspense_threads: { thread_id: string, question: string, type: string, opened_ref: string, clues: string[], red_herrings: string[], stakes: string, expected_payoff_ref?: string, actual_payoff_ref?: string, status: "open" | "partial" | "closed" | "abandoned" }[]
-  info_gaps: { gap_id: string, knower: string, ignorant: string, content: string, reader_position: "ahead" | "behind" | "equal", reveal_ref?: string, effect: string }[]
-  hooks: { hook_id: string, ref: string, position: "chapter_end" | "scene_end" | "arc_end", type: string, question: string, intensity: 1..5, payoff_ref?: string, status: "open" | "paid" | "abandoned" }[]
-  foreshadowing: { thread_id: string, plant_ref: string, clue: string, fair_play: "是" | "否" | "存疑", payoff_ref?: string, gap_chapters?: string, status: "open" | "partial" | "closed" | "abandoned" }[]
-  info_release_audit: { reveal_ref: string, new_info: string, changes_understanding: boolean, note: string }[]
-```
 
 **对内容创作与知识库的价值**：
 
@@ -446,20 +265,6 @@ D10_conflict_suspense.data
 - 基调契约：热血、轻松、黑暗、温情、悬疑的比例；幽默、暴力、感情线、说教各自的权重；是否与目标读者预期一致，是否长期稳定。
 - 期待错位与毒点：读者以为要看 A，实际给了 B；角色 OOC；强行误会；主角窝囊；金手指消失；配角抢戏；道德双标；重要角色被轻率处理。
 
-**可记录字段**：
-
-```text
-D11_emotion_expectation.data
-  emotional_curve: { ref: string, dominant_emotion: string, intensity: 1..5, trigger: string, delivery: string, aftertaste: string }[]
-  identification_devices: { device: string, ref: string, effect: string }[]
-  pressure_valves: { type: "unfairness" | "misunderstanding" | "threat" | "loss" | "humiliation" | "deadline" | "other", refs: string[], fairness: string, release_ref?: string, release_ratio?: string }[]
-  reader_questions: { ref: string, question: string, want_type: string, urgency: 1..5, answer_ref?: string }[]
-  promises: { promise_id: string, content: string, explicit_or_implicit: "explicit" | "implicit", made_ref: string, progress_markers: string[], deadline_ref?: string, fulfilled_ref?: string, status: "open" | "partial" | "fulfilled" | "broken" | "deferred", compensation_if_late?: string }[]
-  reversal_audit: { ref: string, setup: string, surprise: 1..5, fairness: 1..5, cost_to_character: string, note: string }[]
-  tone_contract: { dominant: string, humor: 1..5, darkness: 1..5, romance: 1..5, violence: 1..5, hope: 1..5, target_reader_fit: string }
-  expectation_risks: { risk_type: string, ref: string, why: string, fix: string }[]
-```
-
 **对内容创作与知识库的价值**：
 
 - 读者按章付费，本质上是在为"下一章的情绪回报"付费。期待—兑现循环才是留存的底层机制：读者要有一个持续在意的问题，并相信作者会给出值得的答案。
@@ -481,20 +286,6 @@ D11_emotion_expectation.data
 - 节奏与可读性：手机屏幕上的段落长度、长句比例、术语密度、解释性段落、重复口癖、标点节奏。
 - 风格公式：例如"用冷峻克制的限知第三人称 + 短句和器物细节，讲一个缓慢失控的规则怪谈"。
 - 可学与不可学：可以学节奏、句法功能、叙述距离、信息释放方式、画面组织；不能照搬标志性句式、专名、意象组合和桥段表达。
-
-**可记录字段**：
-
-```text
-D12_narration_style.data
-  pov: { type: "first" | "third_limited" | "third_omniscient" | "multiple" | "other", holders: string[], switch_frequency: string, reliability: string, distance: string, tense?: string }
-  voice: { register: string, sentence_length: string, paragraph_length: string, monologue_ratio: string, humor_type: string, diction_markers: string[], attitude: string, quotable_density: "低" | "中" | "高" }
-  mode_mix: { dialogue: string, action: string, description: string, introspection: string, exposition: string }
-  dialogue: { functions: string[], subtext_level: "低" | "中" | "高", differentiation: string, sample_gist: string[] }
-  readability_metrics: { avg_paragraph_chars?: number, long_sentence_ratio?: string, term_density?: string, white_space?: string }
-  style_formula: string
-  signature_devices: { device: string, effect: string, overuse_risk: string }[]
-  imitation_boundary: { learnable: string[], do_not_copy: string[] }
-```
 
 **对内容创作与知识库的价值**：
 
@@ -518,19 +309,6 @@ D12_narration_style.data
 - 章末钩子类型：危机、谜题、决定、逆转、新信息、新人物/新地图、倒计时、情感债务、承诺兑现前的最后一拍；钩子之后是否真的兑现。
 - 移动端排版：段落长度、留白、对话比例、长段落、术语堆叠、scene break 的使用。
 
-**可记录字段**：
-
-```text
-D13_chapter_craft.data
-  chapter_blueprints: { ref: string, approx_chars?: number, opening_hook: string, scene_goal: string, obstacle: string, turn: string, payoff_or_progress: string, closing_hook: string, hook_type: string, dominant_mode: string, evidence_refs: string[] }[]
-  fight_cases: { case_id: string, ref: string, stakes: string, rules_used: string[], beats: string[], turning_point: string, cost: string, aftermath: string, clarity: 1..5, payoff: string }[]
-  dialogue_cases: { case_id: string, ref: string, goal: string, participants: string[], tactics: string[], subtext: string, power_shift: string, exit_line_gist: string, function: string }[]
-  exposition_cases: { ref: string, info: string, disguise: string, effectiveness: string, dump_risk: "低" | "中" | "高" }[]
-  daily_scene_functions: { ref: string, function: string, relation_change: string, payoff_setup: string }[]
-  endings: { ref: string, type: string, pull: 1..5, promised_next: string }[]
-  mobile_readability: { avg_paragraph_chars?: number, max_paragraph_chars?: number, dialogue_ratio?: string, term_density?: string, notes: string }
-```
-
 **对内容创作与知识库的价值**：
 
 - 这是"下一章怎么写"的模块。高层主题和卷结构必须落到一个个可执行的场景动作：这一章从哪一句开始，主角要什么，谁挡他，哪一刻翻转，给读者什么回报，最后一句留什么钩子。
@@ -551,20 +329,6 @@ D13_chapter_craft.data
 - 弃书/差评原因：节奏拖、主角憋屈、OOC、逻辑硬伤、设定堆砌、感情线处理、断更、烂尾、换地图重复、水字数、价值观冲突。
 - 数据与文本的对应：哪个设计可能带来高追读、高首订、后期疲软；只提出假设，不轻易宣布因果。
 - 归因边界：平台推荐、作者名气、更新量、题材红利、改编联动、同档期竞争等混杂因素；区分可迁移的创作动作与不可复制的时代/资源红利。
-
-**可记录字段**：
-
-```text
-D14_reception_data.data
-  data_snapshot: { metric: string, value: string, as_of?: string, source?: string, verified: boolean }[]
-  timeline_events: { ref_or_date: string, event: string, data_change?: string, reader_reaction: string, possible_cause: string, confidence: "高" | "中" | "低" }[]
-  feedback_codes: { code: "爽" | "燃" | "泪" | "笑" | "惊" | "惑" | "弃" | "骂" | "催更", frequency: "低" | "中" | "高", typical_gist: string, refs: string[] }[]
-  praise_patterns: { pattern: string, evidence_refs: string[], link_to_modules: string[] }[]
-  critique_patterns: { pattern: string, evidence_refs: string[], link_to_modules: string[], fix_suggestion: string }[]
-  drop_off_hypotheses: { point: string, signal: string, hypothesis: string, confidence: "高" | "中" | "低", validation_needed: string }[]
-  confounders: string[]
-  transferable_vs_contextual: { transferable: string[], contextual: string[] }
-```
 
 **对内容创作与知识库的价值**：
 
@@ -587,18 +351,6 @@ D14_reception_data.data
 - 原创变体：至少写出两个"换皮测试"变体，改变三个以上核心要素（世界、身份、目标、阻力、关系、代价、解决方式、基调），保留机制，不保留表达。
 - 个人项目映射：我的书或想写的书，在开篇/卷纲/人物/爽点/文风哪个阶段适用；具体改哪一段；如何验证（试读、对照表、章节实验）。
 - 版权边界：不复制原文，不照搬人物、专名、标志性场景、文案和独特表达；区分"思想、风格、结构"与"具体表达"，避免洗稿。
-
-**可记录字段**：
-
-```text
-D15_tropes_transfer.data
-  pattern_inventory: { pattern_id: string, name: string, category: "premise" | "world_rule" | "character" | "relationship" | "structure" | "opening" | "serial_engine" | "payoff" | "conflict" | "hook" | "emotion" | "style" | "chapter_craft" | "anti_pattern", one_liner: string, examples_refs: string[], frequency: "低" | "中" | "高", genre_fit: string }[]
-  originality_variants: { source_pattern_id: string, variant_name: string, changed_elements: string[], new_world: string, new_identity: string, new_goal: string, new_obstacle: string, new_payoff: string, new_cost: string, sketch: string }[]
-  anti_patterns: { name: string, what_fails: string, why_readers_reject: string, refs: string[], how_to_avoid: string }[]
-  combination_ideas: { combo_formula: string, promise: string, engine: string, risk: string, next_test: string }[]
-  project_mappings: { project: string, stage: string, applicable_pattern_ids: string[], proposed_change: string, validation_step: string }[]
-  ip_boundary_notes: string[]
-```
 
 **对内容创作与知识库的价值**：
 

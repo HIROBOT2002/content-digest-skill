@@ -25,7 +25,7 @@
 
 **产出**
 - **知识笔记**：按统一写作规范（见下节）产出 Markdown 笔记；关系清晰处可按规范配 Mermaid 插图，每节最多 1 张。
-- **作品灵感笔记**：默认只交付一篇 D00–D15 灵感笔记（`<作品名>-<作者/导演>.md`）；结构化报告 / 知识卡 / 评分 / JSON 知识包 / 原创迁移单按需提供。
+- **作品灵感笔记**：默认只交付一篇 D00–D15 灵感笔记（`<作品名>-<作者/导演>.md`），不另产结构化附件。
 
 ### 笔记规范速览
 
@@ -67,7 +67,7 @@
 
 **笔记聚合（N:1）**：一份或一批本地笔记（md / txt / html / docx / pdf）用 `scripts/ingest_notes.py` 抽取后合并为一篇笔记；少做知识压缩，不删知识点，规则见 `references/note_template.md`「笔记聚合（N:1）」。
 
-**作品灵感笔记（D00–D15）**：小说 / 电影 / 剧集 / 动画 / 漫画走 [`references/work_note_template.md`](references/work_note_template.md)：默认只交付一篇 `# 《作品名》-作者/导演` + 十六节（D00 元信息、D01 卖点承诺、D02 世界观、D03 主题、D04 人物弧线、D05 关系与反派、D06 主线结构、D07 开篇、D08 连载引擎、D09 节奏爽点、D10 冲突悬念、D11 情绪期待、D12 视角文笔、D13 章节技术、D14 数据反馈、D15 套路迁移）+ 来源与边界；不做剧情复述，正文不标章节号 / 时间码，不套知识笔记字数上限。结构化报告 / 知识卡 / 评分 / JSON 知识包按需使用 `assets/work_templates.md` 模板，JSON 用 `scripts/validate_pack.py` 校验。
+**作品灵感笔记（D00–D15）**：小说 / 电影 / 剧集 / 动画 / 漫画走 [`references/work_note_template.md`](references/work_note_template.md)：默认只交付一篇 `# 《作品名》-作者/导演` + 十六节（D00 元信息、D01 卖点承诺、D02 世界观、D03 主题、D04 人物弧线、D05 关系与反派、D06 主线结构、D07 开篇、D08 连载引擎、D09 节奏爽点、D10 冲突悬念、D11 情绪期待、D12 视角文笔、D13 章节技术、D14 数据反馈、D15 套路迁移）+ 来源与边界；不做剧情复述，正文不标章节号 / 时间码，不套知识笔记字数上限。默认只交付这一篇，不另产结构化报告、知识卡、评分、JSON 知识包或迁移单。
 
 ## 安装
 
@@ -103,7 +103,6 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 - 可选：`faster-whisper`（本地转写，推荐）或 `openai-whisper`（需系统 ffmpeg）
 - 可选：`playwright`（仅 `login_check.py --login` 自动导出浏览器登录态用；`pip install playwright`，驱动系统已装 Edge / Chrome，无需 `playwright install`）
 - 按需（仅笔记聚合的 PDF）：`pdftotext`（poppler）或 Python 包 `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer` 任一；扫描版 PDF 无文本层需 OCR / 视觉识别
-- 作品灵感笔记：默认无额外依赖（仅按需校验 JSON 知识包时运行 `scripts/validate_pack.py`，纯标准库）
 
 ```bash
 pip install -U yt-dlp
@@ -152,7 +151,6 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 把这篇雪球帖子整理成笔记 https://xueqiu.com/xxxx/xxxx
 把这部小说整理成以后能翻出来用的灵感笔记：《死人经》
 只拆这部剧开篇的信息差，注明你看到的材料
-除了作品灵感笔记，再给一份标准档 JSON 知识包
 这个视频讲了什么？[URL]
 ```
 
@@ -227,14 +225,6 @@ python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.j
 python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx" --output-dir ".content-digest/notes-legacy"
 ```
 
-### F. 作品灵感笔记与知识包校验（按需）
-
-```bash
-# 默认只产出 D00–D15 灵感笔记（<作品名>-<作者/导演>.md）；JSON 知识包按需生成并校验
-python scripts/validate_pack.py "outputs/W-20270101-001_作品名/02_知识包.json"
-# → PASS: mode=..., modules=..., cards=..., ledgers=.../6, mean_score=...
-```
-
 ## 目录结构
 
 ```
@@ -248,12 +238,8 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── work_note_template.md    # 内容作品灵感笔记模板：D00–D15 + 写法与验收
 │   ├── platform_notes.md        # 平台差异（B站 / 小红书 / 雪球）与排障
 │   ├── prompt_templates.md      # 知识笔记差异写法：方法归纳 / 问答模式 / 长素材处理
-│   ├── work_framework.md        # 作品十六维拆解框架与字段字典
-│   ├── work_guides.md           # 类型语境、媒介抽样 / 影视转译、评分与质量门
-│   └── work_schemas.md          # 知识包 / 知识卡 / 账本 / 质量检查字段规范
-├── assets/
-│   ├── work_templates.md        # 拆解报告模板、知识卡模板、完成品示例（按需）
-│   └── work_example_pack.json   # 可校验的示例知识包（虚构样本）
+│   ├── work_framework.md        # 作品十六维拆解框架
+│   └── work_guides.md           # 类型语境、媒介抽样 / 影视转译、证据与原创边界
 ├── scripts/
 │   ├── setup_check.py           # 依赖与能力检查
 │   ├── download.py              # 字幕 / 音频 / 视频（B站视频用 yt-dlp）+ 图文分发（B站图文 / 小红书 / 雪球）
@@ -264,7 +250,6 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── batch_prepare.py         # 批量并发准备：抓字幕 / 提取文本 / 下载音频 → transcribe_jobs
 │   ├── login_check.py           # B站 cookies 导入 / 登录态校验 / 投稿列表接口实测
 │   ├── ingest_notes.py          # 本地笔记聚合：md / txt / html / docx / pdf → sources.md（N:1）
-│   ├── validate_pack.py         # 作品知识包 JSON 校验（结构 / 模式覆盖 / 评分 / 知识卡 / 原创变体）
 │   ├── extract_subtitles.py     # 字幕（SRT/VTT/JSON）→ 带时间戳文本 + 覆盖率
 │   ├── transcribe.py            # 本地 Whisper 转写（批推理 + 共享模型多线程并发）
 │   ├── run_local.py             # 跨平台本地转写启动器
@@ -282,7 +267,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 - **命名统一**：`SKILL.md` 的 `name: content-digest`、`CONTENT_DIGEST_*` 环境变量、默认目录 `.content-digest/` 与安装目录同名（仓库名 `content-digest-skill`）
 - **只使用相对路径**：脚本与文档按技能目录相对引用（`scripts/...`、`references/...`），无 agent 特定占位符
 - **本地转写启动**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON` → 当前解释器 → `PATH` 上的 `python3` / `python`
-- **依赖最小**：B站图文、小红书、雪球抓取、B站链接展开与作品知识包校验（`validate_pack.py`）只用标准库（`urllib` 解析 `__INITIAL_STATE__` / `SNOWMAN_STATUS`、调接口、下图片）；抽帧 MAE 为纯 Python，不用 numpy
+- **依赖最小**：B站图文、小红书、雪球抓取与 B站链接展开只用标准库（`urllib` 解析 `__INITIAL_STATE__` / `SNOWMAN_STATUS`、调接口、下图片）；抽帧 MAE 为纯 Python，不用 numpy
 - **环境自决**：`ffmpeg` 位置、模型镜像与代理只由标准环境变量决定（`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`）
 
 ## 许可

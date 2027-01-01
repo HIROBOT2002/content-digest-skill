@@ -195,7 +195,7 @@ def main():
             "frame_extraction": "关键帧抽取",
             "notes_ingest": "本地笔记聚合（md / txt / html / docx）",
             "notes_pdf": "笔记聚合 PDF 文本抽取",
-            "work_notes": "内容作品灵感笔记（D00–D15 + validate_pack）",
+            "work_notes": "内容作品灵感笔记（D00–D15）",
         }
         enabled = [labels[key] for key, ok in payload["capabilities"].items() if ok]
         print("核心依赖就绪。可用能力：" + "、".join(enabled))
