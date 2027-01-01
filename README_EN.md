@@ -17,11 +17,11 @@ Turn Bilibili videos and Xiaohongshu posts into **concise, easy-to-look-up, wort
 - **Local-only transcription**: `faster-whisper` (recommended) or `openai-whisper`; no online API needed; batched inference by default; multi-video jobs share one loaded model across threads (auto, at most 3 threads)
 - **Key frames**: dual-track sampling (anchor floor + scene-change points) with real timestamps and coverage gaps, for visual analysis of charts, code, and step-by-step demos
 - **Xiaohongshu posts**: parses body text, author, publish time, and tags, then downloads all images in original order (standard library only)
-- **Knowledge notes**: written to the spec in [`references/note_template.md`](references/note_template.md): ordinary notes default to `original title → summary → topic sections → source / limits`, with a total word cap by size (550 / 900 / 1250 / 1600 characters); **knowledge-dense (K-type)** content (independently retrievable questions / knowledge points) uses a Knowledge List that keeps every source unit plus a coverage audit (straight into the list by default; an Overview only for a cross-item pattern; per-entry target ≤200 characters)
+- **Knowledge notes**: written to the spec in [`references/note_template.md`](references/note_template.md): ordinary notes default to `original title → summary → topic sections → source / limits`, with a total word cap by size (550 / 900 / 1250 / 1600 characters); **knowledge-dense (K-type)** content (independently retrievable questions / knowledge points) uses a Knowledge List that keeps every source unit plus a coverage audit (straight into the list by default; an Overview only for a cross-item pattern; per-entry target ≤200 characters); clear relationships may get one lightweight Mermaid diagram per section per the spec (omit entirely when no clear relationship exists)
 
 ### Note template and length caps
 
-Full writing spec (both templates, classification, length caps, acceptance checks): [`references/note_template.md`](references/note_template.md) — the single source of truth. Below: ordinary template and four length caps.
+Full writing spec (both templates, classification, length caps, Mermaid diagrams, acceptance checks): [`references/note_template.md`](references/note_template.md) — the single source of truth. Below: ordinary template and four length caps.
 
 ```markdown
 # <Original title (hashtags stripped, not rewritten)>

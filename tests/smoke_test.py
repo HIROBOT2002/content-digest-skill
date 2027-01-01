@@ -388,7 +388,7 @@ def test_note_template():
         "发布日期缺失而用了整理日，在日期后明确标「（整理日）」",
         "**仅在确有其事时**写明；没有就删掉整行，不写「存疑：无」",
         "删掉固定「生成」行",
-        "## 五、验收要求（写完逐项自检）",
+        "## 六、验收要求（写完逐项自检）",
         "总字数 ≤ 对应体量上限（结论 + 可选要点 + 正文 + 行动；不含来源与限制）",
         "覆盖核对按原文独立单元计（M / C 不按输出条数）",
     ]
@@ -401,12 +401,49 @@ def test_note_template():
         and all(s not in prompt_text for s in stale)
     )
 
-    ok = single_source and ordinary_ok and k_ok and shared_ok
+    # 5) Mermaid 插图规范（可选）：规则、骨架、色板与验收项
+    mermaid_rules = [
+        "## 五、Mermaid 插图（可选）",
+        "**只在图能让原文中的关系更容易看懂时才画**",
+        "放在对应段落之后，**每节最多 1 张**",
+        "没有明确关系，或只是把段落换成几个色块，就不画，也不留占位",
+        "每图 2–5 个内容节点",
+        "先后顺序不等于因果，并列不等于分叉，也不等于层级",
+        "不超过 16 字，不加「图题：」前缀",
+        "粗体短标题＋一行白话说明",
+        "说明不超过 20 字，不加句号",
+        "只用 `flowchart`",
+        'A("<b>短标题</b><br/>白话说明")',
+        'A("短标题：白话说明")',
+        "横排过宽时改成 `TB`",
+        "linkStyle default stroke:#A8AEB8,stroke-width:1px",
+        "不写 HTML 注释，默认不加 `%%{init}%%` 等配置指令",
+        "### 骨架 A：对照／并列", "### 骨架 B：流程／因果", "### 骨架 C：循环／回路",
+        "### 骨架 D：分叉／汇聚（可变为层级／组成）",
+        "classDef good fill:#E6F4EC,stroke:#B7D8C4,color:#1F2328",
+        "classDef bad fill:#FDECE8,stroke:#F2B8AE,color:#1F2328",
+        "classDef blue fill:#E8EEFC,stroke:#B6C8EE,color:#1F2328",
+        "classDef purple fill:#EFE9FB,stroke:#C9B8E8,color:#1F2328",
+        "classDef apricot fill:#FBEFE2,stroke:#EBC9A6,color:#1F2328",
+        "图是否比原段落更容易看清关系？",
+    ]
+    # 骨架代码块与色板块齐全（mermaid ×4 + text ×1），正文模板仍只有 2 个 markdown 块
+    mermaid_fences = tpl_text.count("```mermaid") == 4 and tpl_text.count("```text") == 1
+    mermaid_ok = (
+        all(m in tpl_text for m in mermaid_rules)
+        and "每节最多 1 张" in skill_text
+        and "references/note_template.md`「Mermaid 插图」" in skill_text
+        and mermaid_fences
+        and "`~~~` 只用于排版，不表示关系" in tpl_text
+        and "仅仅并列的项目用 A，不画成层级" in tpl_text
+    )
+
+    ok = single_source and ordinary_ok and k_ok and shared_ok and mermaid_ok
     check(
-        "写作规范单一来源：模板/分类/字数/验收只在 note_template.md；SKILL.md 无重复模板；prompt_templates 只留差异；新规则与旧规则清理齐全",
+        "写作规范单一来源：模板/分类/字数/验收只在 note_template.md；SKILL.md 无重复模板；prompt_templates 只留差异；Mermaid 插图规范/骨架/色板齐全；旧规则清理齐全",
         ok,
-        "single={0} ordinary={1} k={2} shared={3}; blocks={4}, K chars={5}".format(
-            single_source, ordinary_ok, k_ok, shared_ok, len(blocks), len(k_block)),
+        "single={0} ordinary={1} k={2} shared={3} mermaid={4}; blocks={5}, K chars={6}".format(
+            single_source, ordinary_ok, k_ok, shared_ok, mermaid_ok, len(blocks), len(k_block)),
     )
 
 
