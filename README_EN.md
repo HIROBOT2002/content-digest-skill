@@ -5,7 +5,7 @@ English | [简体中文](README.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/format-Agent%20Skills-blue.svg)](https://agentskills.io/specification)
 
-Turn Bilibili videos and Xiaohongshu posts into **consistent, quota-bounded, worth-revisiting** Markdown knowledge notes: subtitles first → local Whisper transcription → key frames / images → saved as `<creator>/<yyyymmdd>-<short-title>.md`.
+Turn Bilibili videos and Xiaohongshu posts into **concise, easy-to-look-up, worth-revisiting** Markdown knowledge notes: subtitles first → local Whisper transcription → key frames / images → saved as `<creator>/<yyyymmdd>-<short-title>.md`.
 
 `content-digest` is an enhanced, portable fork of [`video-summarizer`](https://github.com/nothinginterested/video-summarizer-skill), maintained as a standalone project. It binds to no specific agent, runtime, or private config: no path placeholders, virtualenvs, or built-in mirror URLs — only a standard Python toolchain plus `yt-dlp` / `ffmpeg`. Drop the `content-digest/` directory into your agent's skills directory and it works.
 
@@ -17,42 +17,39 @@ Turn Bilibili videos and Xiaohongshu posts into **consistent, quota-bounded, wor
 - **Local-only transcription**: `faster-whisper` (recommended) or `openai-whisper`; no online API or API key needed; batched inference on by default, and multi-video jobs share one loaded model across threads (auto by default, at most 3 threads)
 - **Key frames**: dual-track sampling (anchor floor + scene-change points) with real timestamps and coverage gaps, for visual analysis of charts, code, and step-by-step demos
 - **Xiaohongshu posts**: parses body text, author, publish time, and tags, then downloads all images in their original order (standard library only, no extra dependencies)
-- **Knowledge notes**: written to S/M/L/XL quota tiers; the body keeps only conclusions and elaboration, while source, material, and tier go in the closing "Appendix"; **knowledge-dense (K-type)** content (interview question banks, course lectures, knowledge-point summaries) switches to an "Overview + Knowledge List" template with per-entry quotas (title / answer / conditions / pitfalls as separate fields, every source item kept, no whole-note word cap, plus an "Item audit" line in the appendix)
+- **Knowledge notes**: written to the single spec in [`references/note_template.md`](references/note_template.md): ordinary notes default to `original title → one-sentence takeaway → topic sections → source / limits`, with a total word cap by size (550 / 900 / 1250 / 1600 characters; shorter is better); **knowledge-dense (K-type)** content (independently retrievable questions / knowledge points) uses a Knowledge List that keeps every source unit plus a coverage audit (straight into the list by default; an Overview only when a cross-item pattern exists; per-entry target ≤200 characters)
 
-### Note template and quota tiers
+### Note template and length caps
 
-See [`references/note_template.md`](references/note_template.md) for the full template and quota rules: the top half is the template, the bottom half is the quota rules. Use them together; never put the rules into the note.
+The full writing spec (ordinary / K-type templates, classification, length caps, and acceptance checks) lives in [`references/note_template.md`](references/note_template.md) as the single source of truth; below are just the ordinary template and the four length caps.
 
 ```markdown
 # <Original title (hashtags stripped, not rewritten)>
+
 > <One-sentence takeaway: a judgment, ≤60 characters, with object or condition>
->
-> `#domain/topic` `#type` | Related: <>
-## Key points
-- <3–6 items (by tier), ≤50 characters each: facts, judgments, numbers; never "The author introduces…">
+
 ## <Topic>
-<One point per paragraph: mechanism, steps, boundaries as needed; no chronological recap>
-## <Topic>
-<…1–6 sections, ≤200 characters each; section count and total per tier>
+<One point per paragraph: topic sections as needed; no chronological recap, no restating the takeaway>
+
 ---
-## Appendix
-- **Source**: <original title> · <platform> · <creator> · <YYYY-MM-DD publish date> · <URL>
-- **Material & doubts**: <official subtitles / auto subtitles / Whisper transcript / frames not extracted / N key frames (max gap X s) / N post images (M failed)>; <uncovered segments, uncertain transcriptions; "none" if none>
-- **Generated**: content-digest · tier <S/M/L/XL> (<video N min or N images> · <type>) · digest date YYYY-MM-DD
+
+**Source**: <platform> · <creator> · <YYYY-MM-DD publish date> · <URL>
+**Basis**: <as needed: materials actually used, e.g. official subtitles / auto subtitles / Whisper transcript / N key frames / N images; omit if none>
+**Limits**: <only when true: subtitle gaps, missing images, unverified key visuals, uncertain transcription; delete the line otherwise>
 ```
 
-| Tier | Video length / images | Key points | Sections (≤200 chars each) | Max length* | Read time |
-|---|---|---|---|---|---|
-| S | ≤5 min / 1–3 images | 3 items | 1–2 sections · ≤300 chars total | 550 chars | ~1.5 min |
-| M | 5–20 min / 4–9 images | 3–4 items | 2–3 sections · ≤300→600 chars total | 900 chars | ~3 min |
-| L | 20–60 min / 10–18 images | 3–5 items | 3–5 sections · ≤900 chars total | 1250 chars | ~4 min |
-| XL | >60 min / >18 images | 4–6 items | 4–6 sections · ≤1200 chars total | 1600 chars | ~5 min |
+| Size | Default total word cap |
+|---|---|
+| Video ≤5 min / 1–3 images | 550 characters |
+| Video >5 and ≤20 min / 4–9 images | 900 characters |
+| Video >20 and ≤60 min / 10–18 images | 1250 characters |
+| Video >60 min / >18 images | 1600 characters |
 
-\* Full note = takeaway (≤60) + key points (≤50 each) + sections + action (≤40), excluding the appendix.
+\* The cap counts the takeaway, optional key points, body and action; source and limits are excluded. Tiers are fixed by size alone (exactly 5 / 20 / 60 min fall in the upper tier); shorter is better.
 
-File name: `yyyymmdd` is the content's publish date (`upload_date` / Xiaohongshu publish time); if missing, fall back to the digest date and mark "digest date" after the date in the appendix's "Source" line. The short title drops hashtags and punctuation; multiple notes from the same creator on the same day are told apart by their titles.
+File name: `yyyymmdd` is the content's publish date (`upload_date` / Xiaohongshu publish time); if missing, fall back to the digest date and mark "（整理日）" (digest date) after the date in the Source line. The short title drops hashtags and punctuation; multiple notes from the same creator on the same day are told apart by their titles.
 
-**Knowledge-dense (K-type)**: content built from parallel questions or knowledge points — interview question banks, course lectures, knowledge-point summaries, term / command cheat sheets — is classified by purpose / structure / form (any primary signal, or two or more form signals). K-type notes drop the whole-note word cap and use per-entry quotas: every source item is kept (reference ranges: K-S ≤5, K-M ≤15, K-L ≤35, K-XL unlimited), length limits apply per entry (single entry ≤200 characters), and the appendix adds an "Item audit" line (M items in source / N kept / reasons for any omission). Rules for ordinary opinion / interview / podcast content are unchanged. Full criteria and quotas: [`references/note_template.md`](references/note_template.md).
+**Knowledge-dense (K-type)**: decided by content structure only — the body must be independently retrievable questions or knowledge points (no ordering dependency between items); never judge by titles like "course" or speaking rate. Go straight into the Knowledge List by default; add an Overview only when a cross-item pattern exists. No whole-note cap; per-entry target ≤200 characters. The coverage audit reads "M identifiable units in source, C covered; missing items and reasons" (M/C count original source units — merging duplicate phrasings or splitting follow-ups never substitutes output rows for source units). Full rules: [`references/note_template.md`](references/note_template.md).
 
 ## Installation
 
@@ -180,9 +177,9 @@ content-digest/                  # repo content-digest-skill root = skill direct
 ├── LICENSE                      # MIT
 ├── config.example.env           # optional env-var template (all may stay empty)
 ├── references/
-│   ├── note_template.md         # note template + tier quota rules (template on top, rules below)
+│   ├── note_template.md         # single writing spec: templates / classification / length caps / acceptance checks
 │   ├── platform_notes.md        # platform differences (Bilibili / Xiaohongshu) and troubleshooting
-│   └── prompt_templates.md      # per-analysis-type guidance / Q&A / output examples
+│   └── prompt_templates.md      # difference guides: method summary / Q&A mode / long-material handling
 ├── scripts/
 │   ├── setup_check.py           # dependency and capability check
 │   ├── download.py              # subtitles / audio / video (yt-dlp) + Xiaohongshu branch

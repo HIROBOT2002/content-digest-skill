@@ -146,7 +146,7 @@ python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --
 | `HTTP 403` / `HTTP 461` | 需要 Cookie：`--cookie` 或 `--cookies` |
 | `页面中没有 __INITIAL_STATE__` | 页面结构变化或需要登录；先确认浏览器能打开，再带 Cookie 重试 |
 | `未找到笔记内容` | 笔记已删除/仅自己可见，或分享页不是笔记页 |
-| 部分图片 `failed_images` | 单张 CDN 失败不影响其它图片；在笔记附录「素材」写明失败张数 |
+| 部分图片 `failed_images` | 单张 CDN 失败不影响其它图片；在笔记「限制」行写明失败张数 |
 | `小红书图文笔记没有音频/视频` | 该笔记是图文，去掉 `--audio`/`--video` 用默认模式 |
 
 ---

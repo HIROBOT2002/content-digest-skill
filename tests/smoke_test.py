@@ -292,103 +292,121 @@ def test_no_youtube_residue():
 
 
 def _template_blocks(text):
-    """取出文中全部 ```markdown 代码块（第 1 个为普通模板，第 2 个为知识密集型 K 类模板）。"""
+    """取出文中全部 ```markdown 代码块。"""
     return [m.group(1).strip() for m in re.finditer(r"```markdown\s*\n(.*?)```", text, re.DOTALL)]
-
-
-def _template_block(text):
-    blocks = _template_blocks(text)
-    return blocks[0] if blocks else ""
-
-
-def _k_rules_block(text):
-    """K 类规则段：K 配额表头到「写作要求：」（若存在）之前，用于校验两份文档逐字一致。"""
-    start = text.find("| 档 | 视频时长 / 图文张数 | 速览 |")
-    if start == -1:
-        return ""
-    end = text.find("写作要求：", start)
-    if end == -1:
-        end = len(text)
-    return text[start:end].strip()
 
 
 def test_note_template():
     skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
     tpl_path = ROOT / "references" / "note_template.md"
     tpl_text = tpl_path.read_text(encoding="utf-8") if tpl_path.is_file() else ""
-    blocks_skill = _template_blocks(skill_text)
-    blocks_tpl = _template_blocks(tpl_text)
-    block_skill = blocks_skill[0] if blocks_skill else ""
-    block_tpl = blocks_tpl[0] if blocks_tpl else ""
-    k_skill = blocks_skill[1] if len(blocks_skill) > 1 else ""
-    k_tpl = blocks_tpl[1] if len(blocks_tpl) > 1 else ""
-    must_have = [
+    prompt_path = ROOT / "references" / "prompt_templates.md"
+    prompt_text = prompt_path.read_text(encoding="utf-8") if prompt_path.is_file() else ""
+
+    blocks = _template_blocks(tpl_text)
+    ordinary = blocks[0] if blocks else ""
+    k_block = blocks[1] if len(blocks) > 1 else ""
+
+    # 1) 单一写作规范：模板/分类/字数/验收只在 note_template.md；SKILL.md 只引用不重复；prompt_templates 只留差异
+    single_source = (
+        tpl_path.is_file()
+        and len(blocks) == 2
+        and skill_text.count("```markdown") == 0
+        and "## 要点" not in skill_text and "| 档 |" not in skill_text
+        and "单条以 200 字以内为目标" not in skill_text
+        and "references/note_template.md" in skill_text
+        and "references/prompt_templates.md" in skill_text
+        and prompt_text.count("```") == 0
+        and "## 输出示例" not in prompt_text and "K-S" not in prompt_text
+        and "## 知识笔记" not in prompt_text and "## 知识密集型" not in prompt_text
+        and all(h in prompt_text for h in ("## 方法归纳", "## 问答模式", "## 长素材处理"))
+        and "不套笔记模板" in prompt_text
+    )
+
+    # 2) 普通模板：默认结构 + 来源/限制；无要点/附录/生成/标签行强占位
+    ordinary_must = [
         "# <原标题（去话题标签，不改写）>",
         "> <一句话结论：判断句，≤60 字，带对象或条件>",
-        "`#领域/主题` `#类型` ｜ 关联：<>",
-        '- <3–6 条（按定档），每条 ≤50 字：写事实、判断、数字；不写"作者介绍了…">',
-        "## 附录",
-        "- **来源**：<原标题> · <平台> · <UP 主/作者> · <YYYY-MM-DD 发布日> · <URL>",
-        "- **素材与存疑**：",
-        "- **生成**：content-digest · 定档 <S/M/L/XL>",
+        "## <主题词>",
+        "**来源**：<平台> · <作者> · <YYYY-MM-DD 发布日> · <链接>",
+        "**限制**：<仅确有其事时写",
     ]
-    k_must_have = [
-        "`#领域/主题` `#知识密集` ｜ 关联：<>",
-        "## 速览",
+    ordinary_forbidden = ["## 要点", "## 附录", "素材与存疑", "**生成**", "定档", "标签行"]
+    ordinary_rules = [
+        "**默认结构**：原标题 → 一句话结论 → 按主题展开 → 来源／限制。",
+        "可选内容（按需，不设最低字数、最低条数或最低节数）",
+        "不重复正文",
+        "| 视频 ≤5 分钟 / 图文 1–3 图 | 550 字 |",
+        "| 视频 >5 且 ≤20 分钟 / 图文 4–9 图 | 900 字 |",
+        "| 视频 >20 且 ≤60 分钟 / 图文 10–18 图 | 1250 字 |",
+        "| 视频 >60 分钟 / 图文 >18 图 | 1600 字 |",
+        "上限**计入**：一句话结论、可选要点、正文、行动；**不计**来源与限制说明",
+        "不按内容类型取低侧或高侧，也不因图文正文长度自动升档",
+        "优先删：铺垫 → 重复表述 → 次要例子；**不靠**删关键条件、数字或失败情况来压字数",
+    ]
+    ordinary_ok = (
+        bool(ordinary)
+        and all(m in ordinary for m in ordinary_must)
+        and all(f not in ordinary for f in ordinary_forbidden)
+        and all(r in tpl_text for r in ordinary_rules)
+        and "## 速览" not in ordinary and "## 知识清单" not in ordinary
+    )
+
+    # 3) K 模板：默认直接知识清单、无速览占位；覆盖核对；无答案前缀/时间戳/档位
+    k_must = [
         "## 知识清单",
         "### <主题 / 章节（照原文分组，不写时间段；只有一个主题就删掉本行）>",
         "1. **<题目 / 术语（照原文，不改写；原文有编号就保留）>**",
         "   - <结论先行；多要点用 ①②③ 分点>",
         "   - 条件 / 易错：<适用条件、边界、反例、易错点；没有就删掉本行>",
         "   - 补充：<例子、推导、依据；没有就删掉本行>",
-        "- **收录核对**：原文题目 / 知识点 <M> 条，收录 <N> 条；",
-        "- **生成**：content-digest · 定档 K-<S/M/L/XL>（<视频 N min 或 图文 N 图> · 知识密集 · <N> 条）",
+        "**来源**：<平台> · <作者> · <YYYY-MM-DD 发布日> · <链接>",
+        "**覆盖核对**：原文可辨认 <M> 个单元，已覆盖 <C> 个；缺项及原因：",
     ]
-    k_forbidden = ["答案：", "[mm:ss]", "≤80 字", "每点 ≤30 字"]
-    rules = [
-        "| S | ≤5 min / 1–3 图 | 3 条 | 1–2 节 · 合计 ≤300 字 | 550 字 | 1.5 分钟 |",
-        "| M | 5–20 min / 4–9 图 | 3–4 条 | 2–3 节 · 合计 ≤300→600 字 | 900 字 | 3 分钟 |",
-        "| L | 20–60 min / 10–18 图 | 3–5 条 | 3–5 节 · 合计 ≤900 字 | 1250 字 | 4 分钟 |",
-        "| XL | >60 min / >18 图 | 4–6 条 | 4–6 节 · 合计 ≤1200 字 | 1600 字 | 5 分钟 |",
-        "* 全篇 = 结论（≤60）+ 要点（每条 ≤50）+ 主题 + 行动（≤40），不含附录。",
-        "**取档**：", "**原样引用**：", "**步骤、命令、代码**：",
-        "**超额处理**：", "**减少字数的优先级**：", "**留空规则**：",
-    ]
+    k_forbidden_block = ["## 速览", "答案：", "[mm:ss]", "≤80 字", "每点 ≤30 字", "**生成**", "附录"]
     k_rules = [
-        "| K-S | ≤5 min / 1–3 图 | 2–3 条 | ≤5 条 | 单条 ≤ 200 字 | 2 分钟 |",
-        "| K-M | 5–20 min / 4–9 图 | 3–4 条 | ≤15 条 | 同上 | 5 分钟 |",
-        "| K-L | 20–60 min / 10–18 图 | 3–5 条 | ≤35 条 | 同上 | 9 分钟 |",
-        "| K-XL | >60 min / >18 图 | 4–6 条 | 不限（按章节分节） | 同上 | 按条目 |",
-        "**分类（知识密集型 K）**：", "**K 类配额**：", "**K 类不写时间戳**：",
-        "**K 类定档写法**：", "**K 类超额处理**：", "**K 类收录核对**：",
-        "**K 类减字优先级**：", "**K 类沿用与留空**：",
+        "**知识密集型（K 类）**：只看**内容结构**",
+        "不凭「课程」「教程」「第 N 讲」等标题或语速硬判",
+        "**默认直接进知识清单**",
+        "**速览（可选）**",
+        "单条以 200 字以内为目标",
+        "不删答案要点、关键公式、数字、条件和易错点",
+        "**覆盖核对**：写「原文可辨认 M 个单元，已覆盖 C 个；缺项及原因」。M 按**原文独立单元**计，不能用输出条数代替",
+        "先逐段列出原文可辨认的单元",
     ]
-    k_rules_skill = _k_rules_block(skill_text)
-    k_rules_tpl = _k_rules_block(tpl_text)
-    prompt_text = (ROOT / "references" / "prompt_templates.md").read_text(encoding="utf-8")
-    prompt_blocks = _template_blocks(prompt_text)
-    example_k = prompt_blocks[1] if len(prompt_blocks) > 1 else ""
-    ok = (
-        tpl_path.is_file()
-        and len(blocks_skill) == 2 and len(blocks_tpl) == 2
-        and bool(block_skill) and block_skill == block_tpl
-        and bool(k_skill) and k_skill == k_tpl
-        and all(m in block_skill for m in must_have)
-        and all(m in k_skill for m in k_must_have)
-        and all(f not in k_skill for f in k_forbidden)
-        and bool(example_k) and "答案：" not in example_k and "[mm:ss]" not in example_k
-        and "**宏任务和微任务的区别（Q1）**" in example_k
-        and bool(k_rules_skill) and k_rules_skill == k_rules_tpl
-        and all(r in skill_text for r in rules + k_rules)
-        and all(r in tpl_text for r in rules + k_rules)
-        and "references/note_template.md" in skill_text
+    k_ok = (
+        bool(k_block)
+        and all(m in k_block for m in k_must)
+        and all(f not in k_block for f in k_forbidden_block)
+        and all(r in tpl_text for r in k_rules)
+        and "## 速览" in tpl_text and "转写拿不准的字词不引" in tpl_text
     )
+
+    # 4) 共用规则与验收要求；删除旧规则残留
+    shared_rules = [
+        "## 四、两类共用规则",
+        "发布日期缺失而用了整理日，在日期后明确标「（整理日）」",
+        "**仅在确有其事时**写明；没有就删掉整行，不写「存疑：无」",
+        "删掉固定「生成」行",
+        "## 五、验收要求（写完逐项自检）",
+        "总字数 ≤ 对应体量上限（结论 + 可选要点 + 正文 + 行动；不含来源与限制）",
+        "覆盖核对按原文独立单元计（M / C 不按输出条数）",
+    ]
+    stale = ["预计阅读", "分节字数配额", "500 字", "读完约", "K-S", "K-M", "K-L", "K-XL",
+             "定档 K-", "收录核对", "素材与存疑", "## 附录"]
+    shared_ok = (
+        all(r in tpl_text for r in shared_rules)
+        and all(s not in tpl_text for s in stale)
+        and all(s not in skill_text for s in stale)
+        and all(s not in prompt_text for s in stale)
+    )
+
+    ok = single_source and ordinary_ok and k_ok and shared_ok
     check(
-        "笔记模板与定档规则：普通模板 + 知识密集型 K 模板 / 条目配额 / 无时间戳无「答案：」前缀，在 SKILL.md、note_template.md 与 prompt_templates 示例一致且要素齐全",
+        "写作规范单一来源：模板/分类/字数/验收只在 note_template.md；SKILL.md 无重复模板；prompt_templates 只留差异；新规则与旧规则清理齐全",
         ok,
-        "{0} chars template, {1} chars K template, {2} rules, K rules equal={3}, example K clean={4}".format(
-            len(block_skill), len(k_skill), len(rules) + len(k_rules), k_rules_skill == k_rules_tpl,
-            bool(example_k) and "答案：" not in example_k and "[mm:ss]" not in example_k),
+        "single={0} ordinary={1} k={2} shared={3}; blocks={4}, K chars={5}".format(
+            single_source, ordinary_ok, k_ok, shared_ok, len(blocks), len(k_block)),
     )
 
 
