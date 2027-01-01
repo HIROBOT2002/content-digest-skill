@@ -336,14 +336,15 @@ def test_note_template():
         "`#领域/主题` `#知识密集` ｜ 关联：<>",
         "## 速览",
         "## 知识清单",
-        "### <主题 / 章节",
+        "### <主题 / 章节（照原文分组，不写时间段；只有一个主题就删掉本行）>",
         "1. **<题目 / 术语（照原文，不改写；原文有编号就保留）>**",
-        "   - 答案：<结论先行，≤80 字；多要点用 ①②③，每点 ≤30 字>",
+        "   - <结论先行，≤80 字；多要点用 ①②③，每点 ≤30 字>",
         "   - 条件 / 易错：<适用条件、边界、反例、易错点；没有就删掉本行>",
-        "   - 补充：<例子、推导、出处（[mm:ss] / 图 N）；没有就删掉本行>",
+        "   - 补充：<例子、推导、依据；没有就删掉本行>",
         "- **收录核对**：原文题目 / 知识点 <M> 条，收录 <N> 条；",
         "- **生成**：content-digest · 定档 K-<S/M/L/XL>（<视频 N min 或 图文 N 图> · 知识密集 · <N> 条）",
     ]
+    k_forbidden = ["答案：", "[mm:ss]"]
     rules = [
         "| S | ≤5 min / 1–3 图 | 3 条 | 1–2 节 · 合计 ≤300 字 | 550 字 | 1.5 分钟 |",
         "| M | 5–20 min / 4–9 图 | 3–4 条 | 2–3 节 · 合计 ≤300→600 字 | 900 字 | 3 分钟 |",
@@ -358,11 +359,15 @@ def test_note_template():
         "| K-M | 5–20 min / 4–9 图 | 3–4 条 | ≤15 条 | 同上 | 5 分钟 |",
         "| K-L | 20–60 min / 10–18 图 | 3–5 条 | ≤35 条 | 同上 | 9 分钟 |",
         "| K-XL | >60 min / >18 图 | 4–6 条 | 不限（按章节分节） | 同上 | 按条目 |",
-        "**分类（知识密集型 K）**：", "**K 类配额**：", "**K 类定档写法**：",
-        "**K 类超额处理**：", "**K 类收录核对**：", "**K 类减字优先级**：", "**K 类沿用与留空**：",
+        "**分类（知识密集型 K）**：", "**K 类配额**：", "**K 类不写时间戳**：",
+        "**K 类定档写法**：", "**K 类超额处理**：", "**K 类收录核对**：",
+        "**K 类减字优先级**：", "**K 类沿用与留空**：",
     ]
     k_rules_skill = _k_rules_block(skill_text)
     k_rules_tpl = _k_rules_block(tpl_text)
+    prompt_text = (ROOT / "references" / "prompt_templates.md").read_text(encoding="utf-8")
+    prompt_blocks = _template_blocks(prompt_text)
+    example_k = prompt_blocks[1] if len(prompt_blocks) > 1 else ""
     ok = (
         tpl_path.is_file()
         and len(blocks_skill) == 2 and len(blocks_tpl) == 2
@@ -370,16 +375,20 @@ def test_note_template():
         and bool(k_skill) and k_skill == k_tpl
         and all(m in block_skill for m in must_have)
         and all(m in k_skill for m in k_must_have)
+        and all(f not in k_skill for f in k_forbidden)
+        and bool(example_k) and "答案：" not in example_k and "[mm:ss]" not in example_k
+        and "**宏任务和微任务的区别（Q1）**" in example_k
         and bool(k_rules_skill) and k_rules_skill == k_rules_tpl
         and all(r in skill_text for r in rules + k_rules)
         and all(r in tpl_text for r in rules + k_rules)
         and "references/note_template.md" in skill_text
     )
     check(
-        "笔记模板与定档规则：普通模板 + 知识密集型 K 模板 / 条目配额在 SKILL.md 与 references/note_template.md 一致且要素齐全",
+        "笔记模板与定档规则：普通模板 + 知识密集型 K 模板 / 条目配额 / 无时间戳无「答案：」前缀，在 SKILL.md、note_template.md 与 prompt_templates 示例一致且要素齐全",
         ok,
-        "{0} chars template, {1} chars K template, {2} rules, K rules equal={3}".format(
-            len(block_skill), len(k_skill), len(rules) + len(k_rules), k_rules_skill == k_rules_tpl),
+        "{0} chars template, {1} chars K template, {2} rules, K rules equal={3}, example K clean={4}".format(
+            len(block_skill), len(k_skill), len(rules) + len(k_rules), k_rules_skill == k_rules_tpl,
+            bool(example_k) and "答案：" not in example_k and "[mm:ss]" not in example_k),
     )
 
 
