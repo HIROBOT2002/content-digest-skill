@@ -1,11 +1,11 @@
 ---
 name: content-digest
-description: 把 B站视频、B站 UP 主投稿/合集/系列链接、小红书图文笔记整理成值得反复阅读、精炼好查的知识库笔记：优先抓官方/自动字幕，字幕缺失或覆盖不足时用本地 Whisper 转写音频（不使用在线 API），画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析，小红书图文则逐张读图并提取正文；UP 主空间、合集、系列链接会先自动展开为全部视频链接再逐个走同一流程；结果按 UP 主/作者建文件夹、以「发布日期-标题」命名，按统一写作规范（参考 references/note_template.md）写成 Markdown 笔记：普通笔记按体量总字数上限写「原标题 → 摘要 → 按主题展开 → 来源／限制」，面试题库、考点清单等以可独立检索的题目/知识点为主体的内容按 K 类知识清单保留全部原文单元并做覆盖核对；关系清晰处可按规范配轻量 Mermaid 插图。当用户给出 B站视频或小红书链接、B站 UP 主/合集/系列链接，要求总结、归纳方法、回答"这个视频讲了什么/里面提到哪些步骤"时使用。
+description: 把 B站视频、B站 UP 主投稿 / 合集 / 系列链接、小红书图文笔记整理成值得反复阅读、精炼好查的知识库笔记：优先抓官方 / 自动字幕，字幕缺失或覆盖不足时用本地 Whisper 转写音频（不使用在线 API），画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析，小红书图文则逐张读图并提取正文；UP 主空间、合集、系列链接会先自动展开为全部视频链接再逐个走同一流程；结果按 UP 主 / 作者建文件夹、以「发布日期-标题」命名，按统一写作规范（参考 references/note_template.md）写成 Markdown 笔记：普通笔记按体量总字数上限写「原标题 → 摘要 → 按主题展开 → 来源 / 限制」，面试题库、考点清单等以可独立检索的题目 / 知识点为主体的内容按 K 类整理为知识清单、保留全部原文单元并做覆盖核对；关系清晰处可按规范配轻量 Mermaid 插图。当用户给出 B站视频或小红书链接、B站 UP 主 / 合集 / 系列链接，要求总结、归纳方法、回答「这个视频讲了什么 / 里面提到哪些步骤」时使用。
 ---
 
 # 内容消化为知识笔记
 
-把 B站视频 / 小红书图文整理成可反复阅读、精炼好查的 Markdown 知识笔记：字幕 → 本地转写 → 关键帧/图片 → 按 `references/note_template.md` 写作。
+把 B站视频 / 小红书图文整理成可反复阅读、精炼好查的 Markdown 知识笔记：字幕（不足时本地转写）→ 关键帧 / 图片 → 按 `references/note_template.md` 写作。
 
 ## 支持平台
 
@@ -16,23 +16,23 @@ description: 把 B站视频、B站 UP 主投稿/合集/系列链接、小红书�
 | 小红书（图文） | `xiaohongshu.com/explore/<id>`、`/discovery/item/<id>`、`xhslink.com` 短链 | 内置 `scripts/xhs_note.py` | 标题、正文、全部图片 |
 
 - 仅支持 B站视频与小红书笔记；其他平台的链接 `download.py` 会直接返回「不支持的链接」，不要尝试绕过，如实告诉用户当前只支持这两个平台。
-- B站聚合链接（UP 主空间 / 合集 / 系列）先用 `expand_links.py` 展开为视频链接（见步骤 2），再用 `batch_prepare.py` 按视频并发抓字幕 / 音频；`download.py` 不直接接受聚合链接，会报错并提示先展开。
+- B站聚合链接（UP 主空间 / 合集 / 系列 / 总览）先用 `expand_links.py` 展开为视频链接（见步骤 2），再用 `batch_prepare.py` 按视频并发抓字幕 / 音频；`download.py` 不直接接受聚合链接，会报错并提示先展开。
 - 小红书默认按**图文笔记**抓取（正文 + 图片，见步骤 2）：图片就是全部素材，没有字幕和音频，**跳过步骤 3、4、5**，直接逐张读图并写笔记。
-- 小红书**视频笔记**（输出里 `has_video: true`）先按图文抓正文与封面，需要视频/音频时再对同一链接加 `--video` / `--audio` 走 yt-dlp（无字幕，要转写走步骤 4）。
+- 小红书**视频笔记**（输出里 `has_video: true`）先按图文抓正文与封面，需要视频 / 音频时再对同一链接加 `--video` / `--audio` 走 yt-dlp（无字幕，要转写走步骤 4）。
 
 ## 环境约定
 
 - 脚本与参考文档都用相对本 SKILL.md 所在目录的路径：`scripts/<name>.py`、`references/<name>.md`。若目标 agent 要求绝对路径，自行拼接技能安装目录。
 - 解释器：任何可用的 Python 3.9+。下文命令以 `python` 为例，类 Unix 环境若只有 `python3` 请自行替换。
 - 临时工作目录：当前工作目录下的 `.content-digest/<内容ID>/`，不要写到技能目录里。下文用 `WORK` 代指，例如 `WORK=".content-digest/BV1xx411c7BF"`。
-- 依赖：`yt-dlp` 必需（B站视频与小红书视频笔记）；`ffmpeg`/`ffprobe` 推荐（抽音频、抽帧、字幕转 srt），缺失时按"降级矩阵"处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。小红书图文笔记抓取、B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）；批量准备 `batch_prepare.py` 也只用标准库线程池，内部并发调用 `download.py` / `extract_subtitles.py`。
+- 依赖：B站视频与小红书视频笔记需要 `yt-dlp`；`ffmpeg` / `ffprobe` 推荐（抽音频、抽帧、字幕转 srt），缺失时按「降级矩阵」处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。小红书图文笔记抓取、B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）；批量准备 `batch_prepare.py` 也只用标准库线程池，内部并发调用 `download.py` / `extract_subtitles.py`。
 - 可选环境变量（全部可留空，模板见 `config.example.env`）：
   - `CONTENT_DIGEST_PYTHON`：装有 `faster-whisper` 的 Python 解释器路径（不设则自动探测）。
-  - `CONTENT_DIGEST_FFMPEG_DIR`：`ffmpeg`/`ffprobe` 所在目录（不设则要求已在 `PATH`）。
+  - `CONTENT_DIGEST_FFMPEG_DIR`：`ffmpeg` / `ffprobe` 所在目录（不设则要求已在 `PATH`）。
   - `HF_ENDPOINT` / `HF_HOME`：HuggingFace 镜像与模型缓存目录（网络受限时由使用方自行设置）。
   - `HTTPS_PROXY` / `HTTP_PROXY`：访问 B站 / 小红书等站点所需的代理（yt-dlp 与脚本均会读取）。
-  - `WHISPER_DISABLE_VAD=1`：强制关闭 VAD（默认开启；VAD 把语音全滤掉，或 onnxruntime 缺失/加载失败时，脚本会自动关闭 VAD 重试）。
-- 工具映射：文中"查看关键帧""读取图片""展示文件"等动作，由目标 agent 用自己的文件读取 / 多模态读图 / 文件输出能力完成；读不了图片时直说"未做画面分析 / 未读图"，不要假装看过。
+  - `WHISPER_DISABLE_VAD=1`：强制关闭 VAD（默认开启；VAD 把语音全滤掉，或 onnxruntime 缺失 / 加载失败时，脚本会自动关闭 VAD 重试）。
+- 工具映射：文中「查看关键帧」「读取图片」「展示文件」等动作，由目标 agent 用自己的文件读取 / 多模态读图 / 文件输出能力完成；读不了图片时直说「未做画面分析 / 未读图」，不要假装看过。
 
 ## 工作流程
 
@@ -59,7 +59,7 @@ python scripts/download.py --url "CONTENT_URL" --output "$WORK"
 
 输出 JSON 里的 `video_id`（小红书为 `note_id`，两者都会给）可直接用于目录命名：`WORK=".content-digest/<id>"`。
 
-**B站聚合链接（UP 主投稿 / 合集 / 系列）**
+**B站聚合链接（UP 主投稿 / 合集 / 系列 / 总览）**
 
 用户给的是 UP 主空间、合集、系列或「合集与系列」总览链接（见「支持平台」）时，先展开为视频列表，再用 `batch_prepare.py` 按视频**并发**抓取字幕 / 音频并判定是否需要转写（等价于对 `videos[]` 里每个视频跑步骤 2–3、需要时再跑步骤 4 的音频下载，但并行进行）：
 
@@ -75,7 +75,7 @@ python scripts/batch_prepare.py --links links.json --workers 3
 `expand_links.py` 输出 JSON：
 
 - `source`：`kind`（`space` / `season` / `series` / `lists`）、`mid`、`id`、`name`、`uploader`、`total`；`count` 是本次返回的视频数，`truncated` 表示是否因 `--limit` 截断，`warnings[]` 记录被截断或展开失败的子列表。
-- `videos[]`：`index`、`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`；总览链接（`/lists`）的每条视频还带 `from`（所属合集/系列）以及顶层 `lists[]` 列表。`videos[].url` 就是后续步骤的 `CONTENT_URL`；`bvid` 可直接用作 `$WORK=".content-digest/<bvid>"`。
+- `videos[]`：`index`、`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`；总览链接（`/lists`）的每条视频还带 `from`（所属合集 / 系列）以及顶层 `lists[]` 列表。`videos[].url` 就是后续步骤的 `CONTENT_URL`；`bvid` 可直接用作 `$WORK=".content-digest/<bvid>"`。
 - 排序与截取：默认按发布时间从旧到新（`--order asc`）；只要最新几条用 `--order desc --limit N`；`--limit N` 取排序后的前 N 个。
 - **规模先确认**：`count` 很大（例如 >10）时先把条数、总时长（`sum(duration)`）和标题列表告诉用户，确认是全部处理还是先用 `--limit` 取一部分，不要不问就开跑几小时的转写。
 - **风控**：合集 / 系列 / 总览接口不需要登录；**UP 主投稿列表**接口（`x/space/wbi/arc/search`）容易触发 B站风控（`code -352` / HTTP `412`），常见于机房或代理 IP、短时间多次请求。遇到时**不要连续重试**：加 `--cookies-from-browser chrome`（或 `--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）用登录态重试；仍失败就如实告知，并建议改用该 UP 主的合集 / 系列链接，或逐个粘贴视频链接。登录态是否真的放行，先用 `python scripts/login_check.py --cookies <cookies.txt> --test-space <mid>` 验证（或 `--login` 自动弹出浏览器扫码登录并导出 cookies），一次导入 + nav 校验 + 投稿接口第 1 页实测，不要反复盲试。
@@ -90,7 +90,7 @@ python scripts/batch_prepare.py --links links.json --workers 3
 **B站（视频）**
 
 - 这一步只写 `*.info.json` 和字幕文件，几秒完成。
-- B站需要登录才给字幕时追加：`--cookies-from-browser chrome`（也支持 edge/firefox/safari 等浏览器，取决于 yt-dlp）。手动导出的 cookies 用 `--cookies <路径>` 传入。
+- B站需要登录才给字幕时追加：`--cookies-from-browser chrome`（也支持 edge / firefox / safari 等浏览器，取决于 yt-dlp）。手动导出的 cookies 用 `--cookies <路径>` 传入。
 - 平台自动选字幕语言：B站取全部可用轨道（排除弹幕，`--sub-langs all,-danmaku`）；要换语言用 `--sub-langs`。
 - 有 `ffmpeg` 时顺手把字幕转成 `srt`；没有就保留 `vtt`，解析脚本两种都吃。
 - 输出 JSON 里 `subtitle_files` 为空（或 `success` 为 false 且错误信息提示无字幕），说明该视频没有可用字幕，直接进步骤 4。
@@ -99,7 +99,7 @@ python scripts/batch_prepare.py --links links.json --workers 3
 
 - 同一命令即可：`download.py` 识别小红书链接后调用 `xhs_note.py`，解析笔记页里的 `__INITIAL_STATE__`，写出 `<笔记ID>.info.json`，并把全部图片按原顺序保存到 `$WORK/images/01.jpg`、`02.jpg`…（`image_files` 给出实际路径）。
 - 输出 JSON 关键字段：`note_type`（`image` 图文 / `video` 视频笔记）、`has_video`、`image_count`、`image_files`、`failed_images`、`warnings`。
-- 页面要求登录或触发风控（`success: false`，`error` 含 403/461 或"没有 `__INITIAL_STATE__`"）时，用 `--cookies <Netscape cookies.txt>` 或 `--cookie "a1=...; web_session=..."` 重试；仍失败就如实告诉用户"该笔记无法抓取（可能需要登录）"，不要凭标题编造正文。
+- 页面要求登录或触发风控（`success: false`，`error` 含 403 / 461 或「没有 `__INITIAL_STATE__`」）时，用 `--cookies <Netscape cookies.txt>` 或 `--cookie "a1=...; web_session=..."` 重试；仍失败就如实告诉用户「该笔记无法抓取（可能需要登录）」，不要凭标题编造正文。
 - 图文笔记**不需要**字幕、转写与抽帧，直接跳到步骤 6（逐张读图 + 写笔记）。`has_video` 为 true 且用户关心视频内容时，再对同一链接执行 `download.py --url ... --output "$WORK/video" --video`（或 `--audio` 后走步骤 4）。
 
 ### 步骤 3：提取字幕文本（仅视频）
@@ -114,7 +114,7 @@ python scripts/extract_subtitles.py --input-dir "$WORK" --output "$WORK/transcri
 - `coverage` < 0.6（短视频按比例判断，别只盯固定字符数；长视频里字幕只覆盖开头一段是典型信号）
 - 时间戳上能看到成段空洞
 
-命中任意一条即视为覆盖不足，走步骤 4。字幕覆盖良好且内容是访谈/播客/单人讲述时，可以跳过抽帧（无需在笔记里写「未抽帧」）。
+命中任意一条即视为覆盖不足，走步骤 4。字幕覆盖良好且内容是访谈 / 播客 / 单人讲述时，可以跳过抽帧（无需在笔记里写「未抽帧」）。
 
 ### 步骤 4：补语音转写（仅视频；字幕缺失或覆盖不足时）
 
@@ -124,7 +124,7 @@ python scripts/run_local.py --input-dir "$WORK" --output "$WORK/transcript.txt" 
 ```
 
 - **转写只支持本地模型**：`faster-whisper`（推荐，不依赖系统 ffmpeg）或 `openai-whisper`（需系统 ffmpeg）。不需要任何 API key，也没有在线转写服务选项。
-- `run_local.py` 自动挑一个装了 `faster-whisper` 的解释器（`CONTENT_DIGEST_PYTHON` 环境变量 > 当前解释器 > `PATH` 上的 `python3`/`python`）并调用 `transcribe.py`；也可以直接调用 `python scripts/transcribe.py --input-dir "$WORK" --output "$WORK/transcript.txt" --timestamps`（用当前解释器）。
+- `run_local.py` 自动挑一个装了 `faster-whisper` 的解释器（`CONTENT_DIGEST_PYTHON` 环境变量 > 当前解释器 > `PATH` 上的 `python3` / `python`）并调用 `transcribe.py`；也可以直接调用 `python scripts/transcribe.py --input-dir "$WORK" --output "$WORK/transcript.txt" --timestamps`（用当前解释器）。
 - 如果报缺依赖且 `setup_check.py` 的 `local_whisper_python` 为空，提示用户 `pip install faster-whisper`，或用 `CONTENT_DIGEST_PYTHON` 指定已有环境。
 - 中文内容加 `--language zh` 提升准确率。模型体积与取舍：`tiny`≈75MB（快速预览，中文质量差）、`small`≈480MB（省显存，但 CPU 速度反而慢于 turbo）、`turbo`≈1.6GB（默认，质量最好，GPU float16 约 2–3GB 显存）。赶时间用 `turbo`；显存或内存吃紧才退 `small`。
 - 模型已缓存到本地缓存目录（默认 `~/.cache/huggingface`，可用 `HF_HOME` 修改）时自动离线加载、跳过联网校验；未缓存才联网下载。网络受限时由使用方自行设置 `HF_ENDPOINT`（镜像）或代理，脚本不内置任何镜像地址。
@@ -132,26 +132,26 @@ python scripts/run_local.py --input-dir "$WORK" --output "$WORK/transcript.txt" 
 - **单条音频默认开批推理**：faster-whisper 用 `BatchedInferencePipeline` 把多个 30 秒窗口打包进 GPU（`--batch-size` 默认 8；传 `1` 关闭，逐段转写），长音频的 GPU 吞吐更高；版本过旧或批推理失败时自动回落逐段模式，无需改参数。另有两个速度旋钮：`--beam-size 1` 用贪心解码（默认 5；解码耗时约省 10%~25%，质量略降）；不传 `--timestamps` 时自动改用无时间戳解码（少生成时间戳 token，约省 5%~15%）。
 - **多个视频可批量转写（共享单模型的多线程并发）**：先分别 `download.py --audio` 到各自的 `$WORK`，再把 `--input-dir` / `--output` 成对重复传给 `run_local.py`（聚合链接批量流程直接用 `batch_prepare.py` 输出的 `transcribe_jobs[]`，每项取 `input_dir` / `output` 拼成一对）。所有音频共用同一个已加载模型：不重复加载、显存不翻倍；GPU 推理由 CTranslate2 排队串行，线程只把一条音频的 CPU 预处理（解码 / VAD / 特征提取）与另一条音频的 GPU 推理重叠。默认 `--workers 0` 自动（GPU 下取上限 3；`1`=顺序；`2+`=指定线程数），上限 `min(3, CPU 核数, 音频数)`；CPU 推理、未检测到 CUDA 或初始化回落 CPU 时上限为 1；请求超限会自动限制并在 stderr 说明。实测（RTX 4050 6GB）：3×2 分钟 small 约快 8%，3×6 分钟 small 约快 11%，3×2 分钟 turbo 约快 6%——GPU 推理占大头，线程只能隐藏 CPU 预处理，故收益有限但不会变慢。例：
   `python scripts/run_local.py --input-dir ".content-digest/<id1>" --output ".content-digest/<id1>/transcript.txt" --input-dir ".content-digest/<id2>" --output ".content-digest/<id2>/transcript.txt" --model turbo --timestamps`
-- 转写失败或结果为空时，明确告诉用户"该视频无法转写"，不要伪造转录内容。
+- 转写失败或结果为空时，明确告诉用户「该视频无法转写」，不要伪造转录内容。
 
 ### 步骤 5：判断是否抽帧（仅视频）
 
 满足任一条件就做画面分析：
 
 - 用户问画面、图表、屏幕文字、操作步骤，或点名要关键帧。
-- 视频是课件/幻灯片、软件演示、编程教程、图表讲解、游戏流程、绘画或制作过程 —— 画面里常有旁白没说的信息。
+- 视频是课件 / 幻灯片、软件演示、编程教程、图表讲解、游戏流程、绘画或制作过程 —— 画面里常有旁白没说的信息。
 - 字幕缺失且音频也拿不到，只能靠画面。
 
 访谈、播客、纯口播且字幕充足时跳过，省时间（笔记无需写「未抽帧」）。**小红书图文笔记不走这一步**：`images/` 里的每张图片都是素材，要逐张读取，不是抽样。
 
 ```bash
 python scripts/download.py --url "VIDEO_URL" --output "$WORK/video" --video
-python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-dir "$WORK/frames" --max-frames 50
+python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-dir "$WORK/frames" --max-frames 24
 ```
 
 从 `download.py` 的 `video_files` 里取真实视频文件（排除 `.info.json`、字幕、音频）。
 
-**默认是 `--strategy dual` 双轨抽样**：把时间轴切成 K 个格子，每格先放一个保底锚点（保证最坏空档有上界），余下预算按"格内变化最强"分配给场景变化点。这几个参数互相独立：
+**默认是 `--strategy dual` 双轨抽样**：把时间轴切成 K 个格子，每格先放一个保底锚点（保证最坏空档有上界），余下预算按「格内变化最强」分配给场景变化点。这几个参数互相独立：
 
 | 参数 | 管什么 | 怎么调 |
 |---|---|---|
@@ -163,28 +163,29 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 
 旧行为仍可用 `--strategy uniform --interval 30` 复现（等间隔，不看画面内容）。**注意 `fps` 滤镜的均匀采样与内容无关，同一页停留久会吃满预算、短页可能零帧**，只在需要严格等距时使用。
 
-脚本用 `ffprobe` 定时长、`fps`/`select` 滤镜取帧，并在 `frames.json` 里记录每帧的**实际**时间戳、触发原因（`anchor`/`scene`）与 `scene_score`，另附 `coverage`（整条时间轴的最坏空档：头部、相邻帧、尾部，以及均值）和 `warnings`。容器时长常大于最后一帧时刻，取不到帧时会自动往前退让并记录真实时间。
+脚本用 `ffprobe` 定时长、`fps`/`select` 滤镜取帧，并在 `frames.json` 里记录每帧的**实际**时间戳、触发原因（`anchor`/`scene`）与 `scene_score`，另附 `coverage`（头部、相邻帧、尾部的最大空档，以及空档均值）和 `warnings`。容器时长常大于最后一帧时刻，取不到帧时会自动往前退让并记录真实时间。
 
-读 `frames.json`，逐张查看关键帧（用你的文件读取 / 视觉能力），把画面观察对齐到同一时间附近的字幕/转写片段。图表数值、界面文字这类细节不要凭缩略图猜；抽样帧撑不起结论时，明确写出覆盖限制（写进笔记「限制」行，如「关键帧 N 张（最大空档 X 秒）」）。当前模型读不了图片时，直说"未做画面分析"，不要假装看过。
+读 `frames.json`，逐张查看关键帧（用你的文件读取 / 视觉能力），把画面观察对齐到同一时间附近的字幕 / 转写片段。图表数值、界面文字这类细节不要凭缩略图猜；抽样帧撑不起结论时，明确写出覆盖限制（写进笔记「限制」行，如「关键帧 N 张（最大空档 X 秒）」）。当前模型读不了图片时，直说「未做画面分析」，不要假装看过。
 
 ### 步骤 6：写作
 
-结合 `transcript.txt`、关键帧、图片、元信息（标题/时长/UP 主或作者/发布日期/正文），按 `references/note_template.md`（唯一写作规范）完成：先按内容结构判普通笔记或知识密集型 K 类，再选对应模板，遵守字数上限 / 单条目标与验收要求。要求：
+结合 `transcript.txt`、关键帧、图片、元信息（标题 / 时长 / UP 主或作者 / 发布日期 / 正文），按 `references/note_template.md`（唯一写作规范）完成：先按内容结构判普通笔记或 K 类，再选对应模板，遵守字数上限 / 单条目标与验收要求。要求：
 
 - 类型判定看内容结构（主体是否为可独立检索的题目 / 知识点），不凭「课程」等标题或语速硬判；细则见 `references/note_template.md`。
-- 明确区分「语音/字幕里说的」「画面里看到的」「正文/图片里写的」；标题照原文、只去话题标签，不改写。
+- 明确区分「语音 / 字幕里说的」「画面里看到的」「正文 / 图片里写的」；标题照原文、只去话题标签，不改写。
 - 来源写清平台、作者、发布日、链接；发布日期缺失而用整理日时明确标注「整理日」。
 - 限制（字幕空洞、图片缺失、关键画面未核验、识别存疑）只在确有其事时写进「限制」行，不凭猜测补内容；自动字幕 / 机器转写涉及人名、术语、数字且不确定时写入限制。
 - 长素材（转录超过 5 万字符）：按 `references/prompt_templates.md`「长素材处理」执行；K 类须先逐段列原文单元再写清单，不用分段摘要代替核对。
-- 小红书图文：封面/标题常夸张，正文和图片才是内容；图片里的文字（截图、书摘、清单、表格）要读出来并入笔记；正文与图片不一致时指出并注明依据。
+- 小红书图文：封面 / 标题常夸张，正文和图片才是内容；图片里的文字（截图、书摘、清单、表格）要读出来并入笔记；正文与图片不一致时指出并注明依据。
+- 普通笔记总字数上限计入摘要、可选要点、正文与行动，不计来源与限制说明；K 类默认直接进知识清单，有跨题规律才加「速览」。各项口径以 `references/note_template.md` 为准。
 - 插图（可选）：只在图能让原文关系更容易看懂时才画轻量 Mermaid 插图，放在对应段落之后、每节最多 1 张；没有明确关系，或只是把段落换成几个色块，就不画也不留占位。规则、骨架与色板见 `references/note_template.md`「Mermaid 插图」。
 - 写完按 `references/note_template.md`「验收要求」自检。
 
 ## 分析类型
 
-- **知识笔记（默认）** —— 普通笔记与知识密集型 K 类两套模板、分类、字数与验收要求统一见 `references/note_template.md`（唯一写作规范）。
-- **方法归纳** —— 写法差异见 `references/prompt_templates.md`。
-- **问答模式** —— 直接给结论和依据，不套笔记模板；写法差异见 `references/prompt_templates.md`。
+- **笔记模式（默认）**：含普通笔记与知识密集型（K 类）两套模板；分类、字数与验收要求见 `references/note_template.md`（唯一写作规范）。
+- **方法归纳**：写法差异见 `references/prompt_templates.md`。
+- **问答模式**：直接给结论和依据，不套笔记模板；写法差异见 `references/prompt_templates.md`。
 
 ## 保存笔记
 
@@ -206,17 +207,13 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
   输出 JSON 的 `path` 即目标路径，`date_source` 为 `publish` / `digest`。若 `collision: true`（同名文件已存在）：同一篇重跑可直接覆盖；不确定是否为同一篇时先问用户，或用 `alternative_path`（`…-2.md`）。
 - 用户指定了位置就用用户的。写完后用你的文件输出能力把该文件呈现给用户。
 
-### 写作规范（唯一来源：`references/note_template.md`）
-
-写作模板、普通 / 知识密集型 K 类分类规则、字数限制与验收要求都集中在 `references/note_template.md`，本节不再重复；动笔前先读它，写完按其「验收要求」逐项自检。各分析类型（方法归纳 / 问答模式 / 长素材处理）的差异见 `references/prompt_templates.md`。
-
 ## 输出文件
 
 `$WORK/` 下可能包含：
 
 | 文件 | 说明 |
 |---|---|
-| `*.info.json` | 元信息（标题、时长/发布时间、UP 主/作者、简介、标签等） |
+| `*.info.json` | 元信息（标题、时长 / 发布时间、UP 主 / 作者、简介、标签等） |
 | `*.srt` / `*.vtt` | 字幕（视频） |
 | `*.m4a` / `*.webm` | 音频（转写用） |
 | `transcript.txt` | 最终文本（带时间戳；批量流程里字幕文本与转写输出同名，转写会覆盖） |
@@ -226,7 +223,7 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 
 ## 降级矩阵
 
-| 缺失/失败 | 处理 |
+| 缺失 / 失败 | 处理 |
 |---|---|
 | 没有字幕 | 下音频跑本地 Whisper（`run_local.py`）；仍失败如实告知，不伪造 |
 | 缺 `ffmpeg` | 字幕照常拿（保留 vtt）；`bestaudio` 仍能下音频，faster-whisper 仍能转写；只有抽帧、srt 转换不可用 |
@@ -237,11 +234,11 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 | 批量准备里个别视频失败 | `batch_prepare.py` 的 `videos[].error` 给出原因，其余视频照常继续；失败项按单个视频流程重试（补 cookies / 换网络），仍失败如实告知 |
 | 视频无法下载 | 校验 URL；提示更新 `yt-dlp`（`pip install -U yt-dlp`） |
 | 非 B站 / 小红书链接 | `download.py` 返回「不支持的链接」；告诉用户当前只支持 B站与小红书，不要尝试绕过 |
-| 小红书页面要登录 / 触发风控 | `--cookie "…"` 或 `--cookies <cookies.txt>` 重试；仍失败如实告知"无法抓取（需要登录）" |
-| 小红书图文笔记请求 `--audio`/`--video` | 脚本会报"图文笔记没有音频/视频"；改用默认模式抓正文与图片 |
+| 小红书页面要登录 / 触发风控 | `--cookie "…"` 或 `--cookies <cookies.txt>` 重试；仍失败如实告知「无法抓取（需要登录）」 |
+| 小红书图文笔记请求 `--audio` / `--video` | 脚本会报 `小红书图文笔记没有音频/视频`；改用默认模式抓正文与图片 |
 | 小红书部分图片下载失败 | 输出 JSON 的 `failed_images` / `warnings` 会列出；在笔记「限制」行写「N 张中 M 张失败」，并检查是否缺关键信息 |
 | 转写报缺依赖 | 提示 `pip install faster-whisper`，或用 `CONTENT_DIGEST_PYTHON` 指定已有环境 |
-| GPU 初始化/推理失败 | 自动回落 CPU 重试，无需改参数；仍失败再查 cuDNN/cuBLAS |
+| GPU 初始化 / 推理失败 | 自动回落 CPU 重试，无需改参数；仍失败再查 cuDNN / cuBLAS |
 
 细节排障见 `references/platform_notes.md`。
 
@@ -257,7 +254,7 @@ rm -rf "$WORK"   # 先确认 $WORK 确为 .content-digest/ 下的临时目录
 
 ## 示例
 
-- "帮我归纳这个 B站教程的方法 https://www.bilibili.com/video/BVxxxxx"
-- "把这个 UP 主合集里的视频都整理成笔记 https://space.bilibili.com/xxxx/lists/xxxx?type=season"
-- "把这篇小红书整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx"
-- "视频里演示了哪几步操作？[URL]"
+- 「帮我归纳这个 B站教程的方法 https://www.bilibili.com/video/BVxxxxx」
+- 「把这个 UP 主合集里的视频都整理成笔记 https://space.bilibili.com/xxxx/lists/xxxx?type=season」
+- 「把这篇小红书整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx」
+- 「视频里演示了哪几步操作？[URL]」

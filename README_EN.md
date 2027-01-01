@@ -1,27 +1,31 @@
-# content-digest: Turn Videos and Posts into Knowledge Notes
+# content-digest: Turn Bilibili Videos and Xiaohongshu Posts into Knowledge Notes
 
 English | [简体中文](README.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/format-Agent%20Skills-blue.svg)](https://agentskills.io/specification)
 
-Turn Bilibili videos and Xiaohongshu posts into **concise, easy-to-look-up, worth-revisiting** Markdown knowledge notes: subtitles first → local Whisper transcription → key frames / images → saved as `<creator>/<yyyymmdd>-<short-title>.md`.
+Turn Bilibili videos and Xiaohongshu posts into **concise, easy-to-look-up, worth-revisiting** Markdown knowledge notes: subtitles (local transcription when insufficient) → key frames / images → saved as `<creator>/<yyyymmdd>-<short-title>.md`.
 
-`content-digest` is maintained as a standalone, portable skill. It binds to no specific agent, runtime, or private config: no path placeholders, virtualenvs, or built-in mirror URLs — only a standard Python toolchain plus `yt-dlp` / `ffmpeg`. Drop the `content-digest/` directory into your agent's skills directory and it works.
+`content-digest` is maintained as a standalone, portable skill. It binds to no specific agent or private config: no path placeholders, virtualenvs, or built-in mirror URLs; the core pipeline needs only a standard Python toolchain (`yt-dlp`, `ffmpeg`, etc. installed as needed). Drop the `content-digest/` directory into your agent's skills directory and it works.
 
 ## Features
 
-- **Platforms**: Bilibili videos and Xiaohongshu posts (for Xiaohongshu video posts, grab the text and cover first, then fetch the video/audio); other platforms are rejected outright
-- **Bilibili collections & spaces**: uploader space (`space.bilibili.com/<mid>`), collection, series, and overview links expand into a video list (title, duration, publish date; sortable and sliceable); `batch_prepare.py` then fetches subtitles / audio concurrently and returns a transcription job list (3 threads by default, up to 8)
-- **Subtitles first**: official subtitles → platform auto-subtitles → local Whisper transcription
-- **Local-only transcription**: `faster-whisper` (recommended) or `openai-whisper`; no online API needed; batched inference by default; multi-video jobs share one loaded model across threads (auto, at most 3 threads)
-- **Key frames**: dual-track sampling (anchor floor + scene-change points) with real timestamps and coverage gaps, for visual analysis of charts, code, and step-by-step demos
-- **Xiaohongshu posts**: parses body text, author, publish time, and tags, then downloads all images in original order (standard library only)
-- **Knowledge notes**: written to the spec in [`references/note_template.md`](references/note_template.md): ordinary notes default to `original title → summary → topic sections → source / limits`, with a total word cap by size (550 / 900 / 1250 / 1600 characters); **knowledge-dense (K-type)** content (independently retrievable questions / knowledge points) uses a Knowledge List that keeps every source unit plus a coverage audit (straight into the list by default; an Overview only for a cross-item pattern; per-entry target ≤200 characters); clear relationships may get one lightweight Mermaid diagram per section per the spec (omit entirely when no clear relationship exists)
+**Input**
+- **Bilibili**: single videos; uploader / collection / series / overview links are first expanded into a video list (sortable by publish time, sliceable by count), then fetched concurrently.
+- **Xiaohongshu**: text-and-image posts fetch body text, author, publish date, tags, and all images in original order; video posts fetch text and cover first, then video / audio when needed.
+- Other platforms are not supported.
 
-### Note template and length caps
+**Processing (video)**
+- **Subtitles & transcription**: official subtitles → platform auto-subtitles → local Whisper transcription; transcription is local-only via `faster-whisper` (recommended) or `openai-whisper`, with no online API; multiple videos can share one loaded model for batch transcription.
+- **Key frames**: uniform anchors + scene-change dual-track sampling, with timestamps and max gap, for visual analysis of charts, code, and step-by-step demos.
 
-Full writing spec (both templates, classification, length caps, Mermaid diagrams, acceptance checks): [`references/note_template.md`](references/note_template.md) — the single source of truth. Below: ordinary template and four length caps.
+**Output**
+- **Knowledge notes**: written as Markdown notes per the unified writing spec (next section); where relationships are clear, optional Mermaid diagrams may be added per the spec, at most one per section.
+
+### Writing spec at a glance
+
+Full writing spec (both templates, classification rules, length caps, Mermaid diagrams, acceptance checks): [`references/note_template.md`](references/note_template.md) (the single source of truth); below are only the ordinary template, the four length caps, naming, and K-type key points.
 
 ```markdown
 # <Original title (hashtags stripped, not rewritten)>
@@ -29,7 +33,7 @@ Full writing spec (both templates, classification, length caps, Mermaid diagrams
 > <Summary: a judgment, ≤60 characters, with object or condition>
 
 ## 01 <Topic>
-<One point per paragraph: topic sections as needed; no chronological recap, no restating the takeaway>
+<One point per paragraph: topic sections as needed; no chronological recap, no restating the summary>
 
 ---
 
@@ -45,11 +49,17 @@ Full writing spec (both templates, classification, length caps, Mermaid diagrams
 | Video >20 and ≤60 min / 10–18 images | 1250 characters |
 | Video >60 min / >18 images | 1600 characters |
 
-\* The cap counts takeaway, optional key points, body and action; source and limits are excluded. Tiers are fixed by size alone (exactly 5 / 20 / 60 min fall in the upper tier).
+- The cap counts the summary, optional key points, body and action; source and limits are not counted.
+- Tiers are decided by size alone; exactly 5 / 20 / 60 min fall into the tier on the “≤” side (the one with the smaller word cap).
 
-File name: `yyyymmdd` is the content's publish date (`upload_date` / Xiaohongshu publish time); if missing, fall back to the digest date and mark "（整理日）" (digest date) after the date in the Source line. The short title drops hashtags and punctuation; multiple notes from the same creator on the same day are told apart by their titles.
+**File name**: `yyyymmdd` is the content's publish date (`upload_date` / Xiaohongshu publish time); if missing, fall back to the digest date and mark “（整理日）” (digest date) after the date in the Source line. The short title drops hashtags and punctuation and is at most 30 characters; multiple notes from the same creator on the same day are told apart by their titles.
 
-**Knowledge-dense (K-type)**: decided by content structure only — the body must be independently retrievable questions or knowledge points (no ordering dependency); never judge by titles like "course" or speaking rate. Default straight to the Knowledge List; add an Overview only for a cross-item pattern. No whole-note cap; per-entry target ≤200 characters. Coverage audit: "M identifiable units in source, C covered; missing items and reasons" (M/C count source units — merging phrasings or splitting follow-ups never substitutes output rows). Rules: [`references/note_template.md`](references/note_template.md).
+**Knowledge-dense (K-type)**: use only when the body is independently retrievable questions or knowledge points (no ordering dependency between items); decide by content structure only, never by titles like “course” or speaking rate.
+- Go straight into the Knowledge List by default; add an “Overview” only when a cross-item pattern truly exists.
+- No whole-note word cap; per-entry target ≤200 characters.
+- Coverage audit: “M identifiable units in source, C covered; missing items and reasons: …”; M counts original source units and cannot be replaced by the number of output rows.
+
+**Mermaid diagrams (optional)**: draw only when a clear relationship is genuinely easier to grasp, at most one per section; when no clear relationship exists, draw nothing and leave no placeholder.
 
 ## Installation
 
@@ -80,10 +90,10 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 
 ## Dependencies
 
-- Required: Python 3.9+, `yt-dlp` (Bilibili videos and Xiaohongshu video posts; not needed for image posts)
-- Recommended: `ffmpeg` / `ffprobe` (audio extraction, key frames, subtitle-to-srt conversion)
+- Required: Python 3.9+
+- As needed: `yt-dlp` (Bilibili videos and Xiaohongshu video posts; not needed for image posts), `ffmpeg` / `ffprobe` (recommended, for audio extraction, key frames, subtitle-to-srt conversion)
 - Optional: `faster-whisper` (local transcription, recommended) or `openai-whisper` (requires system ffmpeg)
-- Optional: `playwright` (only for `login_check.py --login` automatic browser-login cookie export; `pip install playwright`, drives the system Edge/Chrome, no `playwright install` needed)
+- Optional: `playwright` (only for `login_check.py --login` automatic browser-login cookie export; `pip install playwright`, drives the system Edge / Chrome, no `playwright install` needed)
 
 ```bash
 pip install -U yt-dlp
@@ -98,7 +108,9 @@ After installing, run `python scripts/setup_check.py`.
 
 ## Environment variables and target environment
 
-This project ships no private configuration. The following are provided by the target environment as needed, all via standard environment variables or command flags (see `config.example.env` for a template):
+This project ships no private configuration; environment variables are listed below, cookies are passed via CLI flags, and tool mapping / write access are target-environment conventions (see `config.example.env` for a template):
+
+### Environment variables
 
 | Setting | Need | Notes |
 |---|---|---|
@@ -107,6 +119,11 @@ This project ships no private configuration. The following are provided by the t
 | `HTTPS_PROXY` / `HTTP_PROXY` | Optional | Provided by the runtime when Bilibili / Xiaohongshu access is restricted; read by `yt-dlp` and the scripts |
 | `HF_ENDPOINT` / `HF_HOME` | Optional | Model mirror and cache directory, set by the user (no mirror built in); cached models load offline |
 | `WHISPER_DISABLE_VAD=1` | Optional | Force VAD off (on by default; automatically disabled and retried when VAD filters out all speech or onnxruntime is unavailable) |
+
+### Other runtime conventions
+
+| Convention | Need | Notes |
+|---|---|---|
 | Cookies (Bilibili / Xiaohongshu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` also accepts `--cookie "SESSDATA=..."`; `login_check.py` supports `--login` QR export or importing extension-exported cookies.txt / JSON, verifies login, and probes the uploader-list API); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`. Sensitive credentials — never commit them (`.gitignore` ignores `assets/cookies/`) |
 | Tool mapping | Target-agent adaptation | Viewing key frames / reading images / presenting files use the agent's file-reading, multimodal, and output capabilities; state clearly when images cannot be read |
 | Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md` (both relative to the current working directory) |
@@ -126,45 +143,59 @@ What is this video about? [URL]
 
 ## Manual usage (debugging)
 
+### A. Single video (download → extract subtitles → transcribe → key frames)
+
 ```bash
-# 1. Video: fetch subtitles + metadata only
+# A1 Video: fetch subtitles + metadata only
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx"
 
-# 1b. Expand a Bilibili uploader / collection / series link into a video list (--order asc|desc, --limit N; add --cookies-from-browser chrome if the upload list is rate-limited)
-python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season"
-
-# 1c. Batch prep: expand → subtitles / text / audio → transcribe_jobs (--workers default 3, max 8)
-python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
-#     or feed the expand_links.py output: python scripts/batch_prepare.py --links links.json
-
-# 1d. Import Bilibili cookies → verify login → probe the uploader-list API (defaults to assets/cookies/bilibili.txt; --login for QR export)
-python scripts/login_check.py --cookies "cookies.txt" --test-space 517327498
-
-# 2. Extract text (with timestamps and coverage report)
+# A2 Extract text (with timestamps and coverage report)
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --timestamps
 
-# 3. When subtitles fall short, transcribe locally (auto-picks a faster-whisper interpreter; batched inference --batch-size 8; --beam-size 1 is faster)
+# A3 When subtitles fall short, transcribe locally (auto-picks a faster-whisper interpreter; batched inference --batch-size 8; --beam-size 1 is faster)
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx" --audio
 python scripts/run_local.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --model turbo --timestamps --language zh
 
-# 3b. Batch-transcribe videos: repeat --input-dir/--output in pairs; jobs share one model (--workers 0 = auto, up to 3 threads on GPU); pairs come from transcribe_jobs[]
-python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-digest/A/transcript.txt" \
-  --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
-
-# 4. When visuals matter, extract key frames (default dual: anchor floor + scene-change points)
+# A4 When visuals matter, extract key frames (default dual: anchor floor + scene-change points)
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx/video" --video
 python scripts/extract_frames.py --input "<video file>" \
   --output-dir ".content-digest/BVxxxx/frames" --max-frames 24
+```
 
-# 5. Xiaohongshu posts: same command (default mode fetches text + all images)
+### B. Batch from collection links (expand → concurrent prep → batch transcription)
+
+```bash
+# B1 Expand a Bilibili uploader / collection / series / overview link into a video list (--order asc|desc, --limit N; add --cookies-from-browser chrome if the upload list is rate-limited)
+python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season"
+
+# B2 Batch prep: expand → subtitles / text / audio → transcribe_jobs (--workers default 3, max 8)
+python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
+#     or feed the expand_links.py output: python scripts/batch_prepare.py --links links.json
+
+# B2b (optional) If the upload list is risk-controlled: import Bilibili cookies → verify login → probe the uploader-list API (defaults to assets/cookies/bilibili.txt; --login for QR export)
+python scripts/login_check.py --cookies "cookies.txt" --test-space 517327498
+
+# B3 Batch-transcribe videos: repeat --input-dir/--output in pairs; jobs share one model (--workers 0 = auto, up to 3 threads on GPU); pairs come from transcribe_jobs[]
+python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-digest/A/transcript.txt" \
+  --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
+```
+
+### C. Xiaohongshu posts
+
+```bash
+# Same command (default mode fetches text + all images)
 python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" \
   --output ".content-digest/xxxxxxxx"
 # → <id>.info.json + images/01.jpg, 02.jpg…
+```
 
-# 6. Compute the note save path (<creator>/<yyyymmdd>-<title>.md) and check for name collisions
-#    Pass the info_json path from the step-1 output (Bilibili: <id>_p1.info.json; Xiaohongshu: <id>.info.json)
+### D. Note save path
+
+```bash
+# Compute the note save path (<creator>/<yyyymmdd>-<title>.md) and check for name collisions
+# Pass the info_json path from A1 (Bilibili: <id>_p1.info.json; Xiaohongshu: <id>.info.json)
 python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
@@ -199,13 +230,13 @@ content-digest/                  # repo content-digest-skill root = skill direct
 
 ## Portability
 
-What is tied to a specific agent, OS, or private environment is removed:
+How this repository stays portable:
 
 - **Unified naming**: `name: content-digest`, `CONTENT_DIGEST_*`, default dir `.content-digest/`, and the install dir name all match (repo: `content-digest-skill`)
 - **Relative paths only**: scripts and docs reference `scripts/...` / `references/...` relative to the skill directory, with no agent-specific placeholders
-- **Local transcription only**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` → current interpreter → `python3`/`python` on `PATH`; no online API
+- **Local transcription launcher**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` → current interpreter → `python3` / `python` on `PATH`
 - **Minimal dependencies**: Xiaohongshu scraping and Bilibili link expansion use only the standard library (`urllib` parses `__INITIAL_STATE__`, calls APIs, downloads images); frame-diff MAE is pure Python, no numpy
-- **Environment decides**: `ffmpeg` location, model mirrors, and proxies come only from standard env vars (`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`); `setup_check.py` prints generic hints only
+- **Environment decides**: `ffmpeg` location, model mirrors, and proxies come only from standard env vars (`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`)
 
 ## License
 

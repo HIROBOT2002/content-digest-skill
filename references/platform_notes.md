@@ -1,6 +1,6 @@
 # 平台与排障说明
 
-支持平台：B站（视频，以及 UP 主投稿 / 合集 / 系列等聚合链接）与小红书（图文笔记 / 视频笔记）。其他平台的链接会被 `download.py` 拒绝（`不支持的链接`）。
+支持平台：B站（视频，以及 UP 主投稿 / 合集 / 系列 / 总览等聚合链接）与小红书（图文笔记 / 视频笔记）。其他平台的链接会被 `download.py` 拒绝（`不支持的链接`）。
 
 ## B站（bilibili.com）
 
@@ -26,7 +26,7 @@ python scripts/download.py --url "URL" --output "$WORK" --cookies-from-browser c
 
 方式 2，手动导出：
 
-1. 浏览器登录 B站，用 "Get cookies.txt" 类扩展导出。
+1. 浏览器登录 B站，用「Get cookies.txt」类扩展导出。
 2. 存到任意安全位置（例如 `<技能目录>/assets/cookies/bilibili.txt`，该目录已被 `.gitignore` 忽略），不要把 cookies 提交到版本库。
 3. 调用时加 `--cookies "<cookies 文件的绝对路径>"`。
 
@@ -38,9 +38,9 @@ python scripts/login_check.py --cookies "C:/path/bilibili-cookies.txt" --test-sp
 
 - 支持 Netscape `cookies.txt`、扩展导出的 JSON（EditThisCookie / Cookie-Editor）和 Cookie 头文本；只保留 `bilibili.com` 域，规范化保存到 `<技能目录>/assets/cookies/bilibili.txt`（`--save` 可改、`--no-save` 关闭）；不带任何 cookie 参数时默认读取该文件。
 - 先调 `x/web-interface/nav` 报告 `isLogin / uname / mid`，再实测投稿列表接口（`--test-space` 支持 mid 或空间链接，默认只取第 1 页以免多请求触发风控；`--compare-anonymous` 同时测匿名做对比）；输出 JSON 只列 cookie 字段名，不含值；退出码 0 = 登录态有效且（若要求）实测通过。
-- **为什么不用 `--cookies-from-browser`**：Windows 上 Chrome/Edge 运行时独占锁定 cookies 数据库（yt-dlp 报 `Could not copy Chrome cookie database`）；即使读到库，新版 Chrome/Edge 的 cookies 是 v20 应用绑定加密，yt-dlp 报 `Failed to decrypt with DPAPI`（yt-dlp issue #10927）。这两种情况都改用扩展导出 cookies.txt 再走方式 3；Firefox 等未用应用绑定加密的浏览器仍可直接 `--cookies-from-browser`。
+- **为什么不用 `--cookies-from-browser`**：Windows 上 Chrome / Edge 运行时独占锁定 cookies 数据库（yt-dlp 报 `Could not copy Chrome cookie database`）；即使读到库，新版 Chrome / Edge 的 cookies 是 v20 应用绑定加密，yt-dlp 报 `Failed to decrypt with DPAPI`（yt-dlp issue #10927）。这两种情况都改用扩展导出 cookies.txt 再走方式 3；Firefox 等未用应用绑定加密的浏览器仍可直接 `--cookies-from-browser`。
 
-方式 4，全自动（推荐）：`login_check.py --login` 用 Playwright 驱动**系统已装 Edge/Chrome 的独立资料目录**，不碰日常浏览器的 cookies 数据库，也不受锁库 / v20 加密影响：
+方式 4，全自动（推荐）：`login_check.py --login` 用 Playwright 驱动**系统已装 Edge / Chrome 的独立资料目录**，不碰日常浏览器的 cookies 数据库，也不受锁库 / v20 加密影响：
 
 ```bash
 python scripts/login_check.py --login --test-space 517327498 --compare-anonymous
@@ -51,7 +51,7 @@ python scripts/login_check.py --login --test-space 517327498 --compare-anonymous
 - 依赖：`pip install playwright`（只用系统浏览器 channel，无需 `playwright install` 下载浏览器）；未安装时其余三种方式（文件 / Cookie 头 / `--cookies-from-browser`）不受影响，脚本仍只用标准库。
 - 实测（2026-12-31，本机代理出口）：首次 `--login` 弹出 Edge 窗口，扫码后约 33 秒完成导出 + 保存 + nav 校验 + 投稿接口实测并自动关窗；之后 `--login` 无头复用资料目录约 6 秒完成、不弹窗（`browser_login.reused=true`）。
 
-### UP 主投稿 / 合集 / 系列（expand_links.py）
+### UP 主投稿 / 合集 / 系列 / 总览（expand_links.py）
 
 `download.py` 只处理单个视频；UP 主空间、合集、系列链接先用 `scripts/expand_links.py` 展开成视频列表（纯标准库，JSON 输出），再用 `videos[].url` 逐个走后续流程（单个视频用 `download.py`，整批用下方 `batch_prepare.py` 并发准备）：
 
@@ -69,7 +69,7 @@ python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id
 | `/favlist?fid=`、`/dynamic` 等空间子页面 | 拒绝 | 提示改用投稿 / 合集 / 系列链接或逐个粘贴视频链接 |
 
 - 输出：`source`（`kind`、`mid`、`id`、`name`、`uploader`、`total`）、`count`、`total`、`truncated`、`warnings[]`、`videos[]`（`bvid`、`title`、`url`、`duration`、`duration_text`、`pubdate`、`pubdate_text`）；总览链接额外带 `lists[]` 与每条视频的 `from`。按发布时间排序：默认 `--order asc`（旧→新），`--order desc` 新→旧，`--limit N` 取排序后的前 N 个。
-- **UP 主投稿的风控**：`x/space/wbi/arc/search` 对机房 / 代理 IP 与请求频率很敏感，匿名请求常返回 `code -352（风控校验失败）` 或 `HTTP 412`。实测确认 WBI 签名本身无误（错误码不是 -403）：带匿名 buvid3/buvid4、加 `dm_*` 指纹参数、换 curl 请求结果相同，属 IP 层风控。处理：不要连续重试；用登录态重试（`--cookies-from-browser chrome`、`--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）；登录态是否生效用 `scripts/login_check.py --cookies <path> --test-space <mid>` 一测便知（见上「Cookies」方式 3）；或改贴该 UP 主的合集 / 系列链接（另一组接口，通常不受影响）；或逐个粘贴视频链接。**实测（2026-12-31，本机代理出口）：同一 IP 同一时刻，匿名请求 `arc/search` 返回 HTTP 412（`request was banned`）；用 `login_check.py --login` 扫码登录后带同一 cookies 重试，nav `isLogin=true`，同一接口成功返回 UP 主 517327498 的 `total=507` 与第 1 页 30 条视频——登录态确实能解除该 IP 的投稿列表风控。**
+- **UP 主投稿的风控**：`x/space/wbi/arc/search` 对机房 / 代理 IP 与请求频率很敏感，匿名请求常返回 `code -352（风控校验失败）` 或 `HTTP 412`。实测确认 WBI 签名本身无误（错误码不是 -403）：带匿名 buvid3 / buvid4、加 `dm_*` 指纹参数、换 curl 请求结果相同，属 IP 层风控。处理：不要连续重试；用登录态重试（`--cookies-from-browser chrome`、`--cookies <cookies.txt>`、`--cookie "SESSDATA=...; bili_jct=..."`）；登录态是否生效用 `scripts/login_check.py --cookies <path> --test-space <mid>` 一测便知（见上「Cookies」方式 3）；或改贴该 UP 主的合集 / 系列链接（另一组接口，通常不受影响）；或逐个粘贴视频链接。**实测（2026-12-31，本机代理出口）：同一 IP 同一时刻，匿名请求 `arc/search` 返回 HTTP 412（`request was banned`）；用 `login_check.py --login` 扫码登录后带同一 cookies 重试，nav `isLogin=true`，同一接口成功返回 UP 主 517327498 的 `total=507` 与第 1 页 30 条视频——登录态确实能解除该 IP 的投稿列表风控。**
 - `--cookies-from-browser <browser>` 的实现：调用 `yt-dlp --cookies-from-browser <browser> --cookies <临时文件> --simulate --skip-download "notaurl"`，yt-dlp 退出时自动写出 Netscape cookies 文件（不发起网络请求），脚本再读出 `.bilibili.com` 的 cookie 作为 `Cookie` 头；找不到 `SESSDATA` 会明确报错。
 - 其它实现细节：`seasons_archives_list` 虽然要传 `mid`，服务端实际只按 `season_id` 取数；`x/series/archives` 要求 `mid` 与系列归属一致（不匹配时 `page.total=0`）；`/lists/<id>` 带错 `type` 会查错接口，用不带 `type` 的链接让脚本自动判断即可。总览链接的请求数约为「列表数 × 每个列表的页数」，列表很多时先看 `warnings[]`。
 
@@ -105,10 +105,10 @@ python scripts/batch_prepare.py --links links.json --skip-audio
 | `no video formats found` | 换网络出口或隔几分钟再试；必要时加 cookies |
 | 拿不到字幕 | 视频本身没字幕，走 `--audio` + `run_local.py` |
 | 需要登录 | 加 `--cookies-from-browser chrome` |
-| `download.py` 报"这是 B站的…链接，不是单个视频" | 先用 `expand_links.py` 展开为视频链接，或用 `batch_prepare.py --url` 展开并并发准备素材 |
+| `download.py` 报「这是 B站的…链接，不是单个视频」 | 先用 `expand_links.py` 展开为视频链接，或用 `batch_prepare.py --url` 展开并并发准备素材 |
 | `expand_links.py` 报 `-352` / HTTP `412` | UP 主投稿列表被风控：不要连续重试；加 cookies 登录态重试；或改贴合集 / 系列链接 |
-| `--cookies-from-browser` 报 `Could not copy Chrome cookie database` / `Failed to decrypt with DPAPI` | Chrome/Edge 运行中锁库，或新版 v20 应用绑定加密：用 `scripts/login_check.py --login` 自动扫码登录导出，或改用扩展导出 cookies.txt 后 `login_check.py --cookies <path> --test-space <mid>` |
-| 一批视频逐个处理太慢 | 用 `batch_prepare.py --url/--links` 并发抓字幕与音频，再用 `transcribe_jobs[]` 一次批量转写（见上）；抽帧仍逐视频 |
+| `--cookies-from-browser` 报 `Could not copy Chrome cookie database` / `Failed to decrypt with DPAPI` | Chrome / Edge 运行中锁库，或新版 v20 应用绑定加密：用 `scripts/login_check.py --login` 自动扫码登录导出，或改用扩展导出 cookies.txt 后 `login_check.py --cookies <path> --test-space <mid>` |
+| 一批视频逐个处理太慢 | 用 `batch_prepare.py`（`--url` / `--links`）并发抓字幕与音频，再用 `transcribe_jobs[]` 一次批量转写（见上）；抽帧仍逐视频 |
 | `batch_prepare.py` 个别条目 `error` / `audio_error` | 其余条目不受影响；按单个视频流程重试（先看 `videos[].error`：风控补 cookies、换网络或升级 yt-dlp） |
 | 下载很慢 | B站限流，减少重试频率，或只取字幕 |
 
@@ -127,11 +127,11 @@ python scripts/batch_prepare.py --links links.json --skip-audio
   - 先请用户从 App / 网页重新走「分享 → 复制链接」拿**完整链接**（带 `xsec_token`）；
   - 仍失败时带 Cookie 重试：方式 1，浏览器登录小红书后导出 Netscape 格式 cookies.txt → `--cookies "<cookies.txt>"`；方式 2，从浏览器请求头复制 Cookie → `--cookie "a1=...; web_session=..."`；
   - 不要把 cookies 提交到版本库（`assets/cookies/` 已被 `.gitignore` 忽略）。
-- 抓取失败就如实告知，不要凭标题/封面猜正文。
+- 抓取失败就如实告知，不要凭标题 / 封面猜正文。
 
 ### 视频笔记
 
-- `has_video: true` 的笔记也有 `imageList`（封面/画面帧），默认仍先抓正文与图片；需要视频/音频时对同一链接再执行：
+- `has_video: true` 的笔记也有 `imageList`（封面 / 画面帧），默认仍先抓正文与图片；需要视频 / 音频时对同一链接再执行：
 
 ```bash
 python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --audio 后 run_local.py
@@ -145,7 +145,7 @@ python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --
 |---|---|
 | `HTTP 403` / `HTTP 461` | 需要 Cookie：`--cookie` 或 `--cookies` |
 | `页面中没有 __INITIAL_STATE__` | 页面结构变化或需要登录；先确认浏览器能打开，再带 Cookie 重试 |
-| `未找到笔记内容` | 笔记已删除/仅自己可见，或分享页不是笔记页 |
+| `未找到笔记内容` | 笔记已删除 / 仅自己可见，或分享页不是笔记页 |
 | 部分图片 `failed_images` | 单张 CDN 失败不影响其它图片；在笔记「限制」行写明失败张数 |
 | `小红书图文笔记没有音频/视频` | 该笔记是图文，去掉 `--audio`/`--video` 用默认模式 |
 
@@ -176,9 +176,9 @@ python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --
 | 默认 / 追求质量 | `run_local.py`（默认 `--model turbo`）；中文加 `--language zh` |
 | 没有系统 ffmpeg | `pip install faster-whisper`（PyAV 解码，不需要系统 ffmpeg） |
 | 首次试用、只想看个大概 | `--model tiny`（75MB，几秒下完） |
-| 有 N 卡 | 保持默认 `--device auto`：有可用 CUDA 用 GPU（优先 float16，不支持时退 int8 / default），初始化/推理失败自动回落 CPU；Windows 下脚本自动把 pip 安装的 `site-packages/nvidia/*/bin`（cublas / cudnn / cuda_nvrtc）加入 DLL 搜索路径，无需手动改 PATH；只有强制 `--device cuda` 且缺 CUDA 运行库时才会报错（如 cublas / cudnn 相关库找不到） |
-| 单条长音频 | 默认开批推理（`--batch-size 8`，把多个 30 秒窗口打包进 GPU）；显存紧张就调小，或 `--batch-size 1` 关闭；版本过旧/失败自动回落逐段。想更快：`--beam-size 1`（贪心解码，省约 10%~25% 解码耗时，质量略降）；不需要时间戳时不要传 `--timestamps`（自动无时间戳解码，少生成时间戳 token，约省 5%~15%） |
-| 多条视频批量 | `--input-dir` / `--output` 成对重复传入。所有音频共享同一个已加载模型的多线程作业并发：模型只加载一次、不复制显存，GPU 推理由 CTranslate2 排队串行，线程只把一条音频的 CPU 预处理（解码 / VAD / 特征提取）与另一条音频的 GPU 推理重叠。`--workers` 默认 `0`=自动（GPU 下用满上限 3），`1`=顺序，`2+`=指定线程数；上限 `min(3, CPU 核数, 音频数)`，CPU 推理或未检测到 CUDA / 回落 CPU 时上限为 1，超限请求自动限制并在 stderr 说明。实测（RTX 4050 6GB）：3×2 分钟 small 约快 8%，3×6 分钟 small 约快 11%，3×2 分钟 turbo 约快 6%；4 线程起受 GIL/内存竞争反而变慢，所以封顶 3。旧的多进程方案（每个音频起一个子进程、各加载一次模型 + 各自显存）已废弃——3×2 分钟 small 顺序 10.4s、2 进程 15.9s（模型重复加载 + GPU 争用），现在并发不会比顺序慢 |
+| 有 N 卡 | 保持默认 `--device auto`：有可用 CUDA 用 GPU（优先 float16，不支持时退 int8 / default），初始化 / 推理失败自动回落 CPU；Windows 下脚本自动把 pip 安装的 `site-packages/nvidia/*/bin`（cublas / cudnn / cuda_nvrtc）加入 DLL 搜索路径，无需手动改 PATH；只有强制 `--device cuda` 且缺 CUDA 运行库时才会报错（如 cublas / cudnn 相关库找不到） |
+| 单条长音频 | 默认开批推理（`--batch-size 8`，把多个 30 秒窗口打包进 GPU）；显存紧张就调小，或 `--batch-size 1` 关闭；版本过旧 / 失败自动回落逐段。想更快：`--beam-size 1`（贪心解码，省约 10%~25% 解码耗时，质量略降）；不需要时间戳时不要传 `--timestamps`（自动无时间戳解码，少生成时间戳 token，约省 5%~15%） |
+| 多条视频批量 | `--input-dir` / `--output` 成对重复传入。所有音频共享同一个已加载模型的多线程作业并发：模型只加载一次、不复制显存，GPU 推理由 CTranslate2 排队串行，线程只把一条音频的 CPU 预处理（解码 / VAD / 特征提取）与另一条音频的 GPU 推理重叠。`--workers` 默认 `0`=自动（GPU 下用满上限 3），`1`=顺序，`2+`=指定线程数；上限 `min(3, CPU 核数, 音频数)`，CPU 推理或未检测到 CUDA / 回落 CPU 时上限为 1，超限请求自动限制并在 stderr 说明。实测（RTX 4050 6GB）：3×2 分钟 small 约快 8%，3×6 分钟 small 约快 11%，3×2 分钟 turbo 约快 6%；4 线程起受 GIL / 内存竞争反而变慢，所以封顶 3。旧的多进程方案（每个音频起一个子进程、各加载一次模型 + 各自显存）已废弃——3×2 分钟 small 顺序 10.4s、2 进程 15.9s（模型重复加载 + GPU 争用），现在并发不会比顺序慢 |
 
 模型首次使用会下载：`tiny`≈75MB、`small`≈480MB、`turbo`≈1.6GB，缓存在 `~/.cache/huggingface`（可用 `HF_HOME` 调整）。
 模型已缓存时脚本自动置 `HF_HUB_OFFLINE=1` 离线加载、跳过联网校验；未缓存才联网下载。需要镜像或代理时由使用方设置 `HF_ENDPOINT` / `HF_HUB_OFFLINE` / `HTTPS_PROXY`，本副本不内置任何镜像地址。
@@ -196,7 +196,7 @@ CPU（int8，约 12 核）速度参考：
 
 ### 抽帧预算
 - 默认策略 `dual`、默认 `--max-frames 24`；该值是上限不是必然产出（格内画面没变化时只留一个锚点）。
-- 幻灯片/代码演示：`--scene-threshold 0.20–0.30`（更敏感）；实拍：`0.35–0.45`。
+- 幻灯片 / 代码演示：`--scene-threshold 0.20–0.30`（更敏感）；实拍：`0.35–0.45`。
 - `--coverage-share` 控制预算里锚点保底的比例（默认 0.5，1.0 等价纯均匀）；`--max-gap` 直接指定期望的最大空档秒数（格子吃满预算、不再分配场景点；预算不足时实际空档会大于设定值）。
 - 旧的等间隔采样用 `--strategy uniform --interval 30`；`--interval` 在 `dual` 下被忽略。
 - 需要看某一段细节时，可以再跑一次并配合 `--max-width 1600` 提高可读性。

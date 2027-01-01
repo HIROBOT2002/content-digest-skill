@@ -1,27 +1,31 @@
-# content-digest：把视频与图文笔记整理成知识笔记
+# content-digest：把 B站视频与小红书图文整理成知识笔记
 
 简体中文 | [English](README_EN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/format-Agent%20Skills-blue.svg)](https://agentskills.io/specification)
 
-把 B站视频与小红书图文整理成**精炼、好查、可反复阅读**的 Markdown 知识笔记：字幕 → 本地 Whisper 转写 → 关键帧 / 图片 → 存为 `<UP 主或作者>/<yyyymmdd>-<标题简述>.md`。
+把 B站视频与小红书图文整理成**精炼、好查、可反复阅读**的 Markdown 知识笔记：字幕（不足时本地转写）→ 关键帧 / 图片 → 存为 `<UP 主或作者>/<yyyymmdd>-<标题简述>.md`。
 
-`content-digest` 作为独立可移植技能维护：不绑定特定 agent、运行环境或私有配置，不内置路径占位符、虚拟环境或镜像地址，只依赖通用 Python 工具链与 `yt-dlp` / `ffmpeg`。放入目标 agent 的技能目录即可使用。
+`content-digest` 作为独立可移植技能维护：不绑定特定 agent 或私有配置，不内置路径占位符、虚拟环境或镜像地址，核心流程仅需通用 Python 工具链（`yt-dlp`、`ffmpeg` 等按需安装）。放入目标 agent 的技能目录即可使用。
 
 ## 能力
 
-- **平台**：B站视频、小红书图文笔记（视频笔记可先抓正文与封面，再取视频/音频）；其他平台拒绝
-- **B站聚合链接**：UP 主投稿（`space.bilibili.com/<mid>`）、合集、系列与总览链接先展开为视频列表（含标题、时长、发布时间，可排序/截取），再由 `batch_prepare.py` 并发抓字幕 / 音频并给出待转写清单（默认 3 线程，上限 8）
-- **字幕优先**：官方字幕 → 平台自动字幕 → 本地 Whisper 转写
-- **转写仅本地**：`faster-whisper`（推荐）或 `openai-whisper`，无在线 API；默认开批推理，多视频共享单模型并发（自动，最多 3 线程）
-- **关键帧**：锚点保底 + 场景变化点双轨抽样，带时间戳与覆盖空档，用于图表、代码、操作步骤等画面分析
-- **小红书图文**：解析正文、作者、发布时间与标签，按原顺序下载全部图片（纯标准库）
-- **知识笔记**：按 [`references/note_template.md`](references/note_template.md) 统一规范写作：普通笔记默认「原标题 → 摘要 → 按主题展开 → 来源／限制」，按体量设 550 / 900 / 1250 / 1600 字上限；面试题库、考点清单等以可独立检索的题目 / 知识点为主体的内容按 **K 类知识清单**保留全部原文单元并做覆盖核对（默认直接进清单，有跨题规律才加速览；单条目标 ≤200 字）；关系清晰处可按规范配 1 张轻量 Mermaid 插图（没有明确关系不画）
+**输入**
+- **B站**：单视频；UP 主投稿 / 合集 / 系列 / 总览等聚合链接先展开为视频列表（可按发布时间排序、按数量截取），再并发抓取。
+- **小红书**：图文笔记抓正文、作者、发布日期、标签与全部图片（按原顺序）；视频笔记先抓正文与封面，需要时再取视频 / 音频。
+- 其他平台不支持。
 
-### 笔记模板与字数上限
+**处理（视频）**
+- **字幕与转写**：官方字幕 → 平台自动字幕 → 本地 Whisper 转写；转写仅支持本地 `faster-whisper`（推荐）或 `openai-whisper`，不调用在线 API，支持多视频共享同一模型批量转写。
+- **关键帧**：均匀锚点 + 场景变化双轨抽帧，附时间戳与最大空档，用于图表、代码、操作步骤等画面分析。
 
-完整写作规范（两套模板、分类、字数上限、Mermaid 插图与验收要求）见 [`references/note_template.md`](references/note_template.md)，唯一来源；下面只列普通模板与四档上限。
+**产出**
+- **知识笔记**：按统一写作规范（见下节）产出 Markdown 笔记；关系清晰处可按规范配 Mermaid 插图，每节最多 1 张。
+
+### 笔记规范速览
+
+完整写作规范（两套模板、分类规则、字数上限、Mermaid 插图与验收要求）见 [`references/note_template.md`](references/note_template.md)（唯一来源）；下面只摘录普通模板、四档上限、命名与 K 类要点。
 
 ```markdown
 # <原标题（去话题标签，不改写）>
@@ -45,11 +49,17 @@
 | 视频 >20 且 ≤60 分钟 / 图文 10–18 图 | 1250 字 |
 | 视频 >60 分钟 / 图文 >18 图 | 1600 字 |
 
-\* 上限计入结论、可选要点、正文和行动，不计来源与限制；档位按体量唯一确定（恰好 5 / 20 / 60 分钟归上一档）。
+- 上限计入摘要、可选要点、正文与行动；来源与限制说明不计入。
+- 档位仅由体量决定；恰好 5 / 20 / 60 分钟归入「≤」一侧档位（即字数较少的一档）。
 
-文件名：`yyyymmdd` 取内容发布日期（`upload_date` / 小红书发布时间），缺失时退回整理当天并在「来源」的日期后注明「（整理日）」；标题简述去掉话题标签与标点；同一作者同日多条用各自标题区分。
+**文件名**：`yyyymmdd` 取内容发布日期（`upload_date` / 小红书发布时间），缺失时退回整理当天并在「来源」的日期后注明「（整理日）」；标题简述去掉话题标签与标点，最长 30 字；同一作者同日多条用各自标题区分。
 
-**知识密集型（K 类）**：只看内容结构——主体是可独立检索的题目或知识点（条目间无先后依赖）才用，不凭「课程」等标题或语速硬判；默认直接进知识清单，有跨题规律才加速览；全篇不限字数、单条目标 ≤200 字；覆盖核对写「原文可辨认 M 个单元，已覆盖 C 个；缺项及原因」，按原文独立单元计（合并问法或拆追问都不能用输出条数代替）。规则见 [`references/note_template.md`](references/note_template.md)。
+**知识密集型（K 类）**：仅当主体为可独立检索的题目或知识点（条目间无先后依赖）时使用；只看内容结构，不凭「课程」等标题或语速硬判。
+- 默认直接进知识清单；只有确实存在跨题规律时才加「速览」。
+- 全篇不限字数，单条目标 ≤200 字。
+- 覆盖核对写「原文可辨认 M 个单元，已覆盖 C 个；缺项及原因：…」；M 按原文独立单元计，不能用输出条数代替。
+
+**Mermaid 插图（可选）**：只在关系清晰、确实更易看懂时画，每节最多 1 张；没有明确关系就不画，也不留占位。
 
 ## 安装
 
@@ -80,10 +90,10 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 
 ## 依赖
 
-- 必需：Python 3.9+、`yt-dlp`（B站视频与小红书视频笔记；纯图文不需要）
-- 推荐：`ffmpeg` / `ffprobe`（抽音频、抽帧、字幕转 srt）
+- 必需：Python 3.9+
+- 按需：`yt-dlp`（B站视频与小红书视频笔记，纯图文不需要）、`ffmpeg` / `ffprobe`（推荐，用于抽音频、抽帧、字幕转 srt）
 - 可选：`faster-whisper`（本地转写，推荐）或 `openai-whisper`（需系统 ffmpeg）
-- 可选：`playwright`（仅 `login_check.py --login` 自动导出浏览器登录态用；`pip install playwright`，驱动系统已装 Edge/Chrome，无需 `playwright install`）
+- 可选：`playwright`（仅 `login_check.py --login` 自动导出浏览器登录态用；`pip install playwright`，驱动系统已装 Edge / Chrome，无需 `playwright install`）
 
 ```bash
 pip install -U yt-dlp
@@ -98,7 +108,9 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 
 ## 环境变量与目标环境
 
-项目不含任何私有配置；以下由目标环境按需提供，均为通用环境变量或命令参数（模板见 `config.example.env`）：
+项目不含任何私有配置；环境变量见下表，Cookies 通过命令行参数传入，工具映射与写权限属于目标环境约定（模板见 `config.example.env`）：
+
+### 环境变量
 
 | 配置项 | 要求 | 说明 |
 |---|---|---|
@@ -107,6 +119,11 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 | `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 访问 B站 / 小红书受限时由运行环境提供，`yt-dlp` 与脚本均读取 |
 | `HF_ENDPOINT` / `HF_HOME` | 可选 | 模型镜像与缓存目录，由使用方设置（不内置镜像）；已缓存时自动离线加载 |
 | `WHISPER_DISABLE_VAD=1` | 可选 | 强制关闭 VAD（默认开启；VAD 滤掉全部语音或 onnxruntime 不可用时自动关闭重试） |
+
+### 其他运行约定
+
+| 约定 | 要求 | 说明 |
+|---|---|---|
 | Cookies（B站 / 小红书） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 也支持 `--cookie "SESSDATA=..."`；`login_check.py` 支持 `--login` 扫码导出或导入扩展 cookies.txt / JSON，并校验登录态、实测投稿列表接口）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
 | 工具映射 | 目标 agent 适配 | 「查看关键帧 / 读图 / 展示文件」由目标 agent 的文件读取、多模态读图与输出能力完成；读不了图时明确说明 |
 | 工作区写权限 | 目标环境允许 | 临时文件写 `.content-digest/<内容ID>/`，笔记写 `./<UP 主或作者>/<yyyymmdd>-<标题简述>.md`（均相对当前工作目录） |
@@ -126,45 +143,59 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 
 ## 手动调用（调试用）
 
+### A. 单视频（下载 → 提取字幕 → 转写 → 抽帧）
+
 ```bash
-# 1. 视频：只拿字幕 + 元信息
+# A1 视频：只拿字幕 + 元信息
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx"
 
-# 1b. 展开 B站 UP 主 / 合集 / 系列链接为视频列表（--order asc|desc，--limit N；投稿列表被风控时加 --cookies-from-browser chrome）
-python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season"
-
-# 1c. 批量并发准备：展开 → 抓字幕 / 提取文本 / 下载音频 → transcribe_jobs（--workers 默认 3，上限 8）
-python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
-#     也可接 expand_links.py 的输出：python scripts/batch_prepare.py --links links.json
-
-# 1d. 导入 B站 cookies → 校验登录态 → 实测投稿列表接口（默认读 assets/cookies/bilibili.txt；--login 自动扫码导出）
-python scripts/login_check.py --cookies "cookies.txt" --test-space 517327498
-
-# 2. 提文本（带时间戳，返回覆盖率）
+# A2 提文本（带时间戳，返回覆盖率）
 python scripts/extract_subtitles.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --timestamps
 
-# 3. 字幕不够时补本地转写（自动找 faster-whisper 解释器；默认批推理 --batch-size 8；--beam-size 1 更快）
+# A3 字幕不够时补本地转写（自动找 faster-whisper 解释器；默认批推理 --batch-size 8；--beam-size 1 更快）
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx" --audio
 python scripts/run_local.py --input-dir ".content-digest/BVxxxx" \
   --output ".content-digest/BVxxxx/transcript.txt" --model turbo --timestamps --language zh
 
-# 3b. 多个视频批量转写：--input-dir/--output 成对重复；共享模型并发（--workers 默认 0=自动，GPU 上限 3 线程）；参数可直接取 batch_prepare.py 的 transcribe_jobs[]
-python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-digest/A/transcript.txt" \
-  --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
-
-# 4. 需要看画面时抽帧（默认 dual：锚点保底 + 场景变化点）
+# A4 需要看画面时抽帧（默认 dual：锚点保底 + 场景变化点）
 python scripts/download.py --url "URL" --output ".content-digest/BVxxxx/video" --video
 python scripts/extract_frames.py --input "<视频文件>" \
   --output-dir ".content-digest/BVxxxx/frames" --max-frames 24
+```
 
-# 5. 小红书图文笔记：同一命令（默认抓正文 + 全部图片）
+### B. 聚合链接批量（展开 → 并发准备 → 批量转写）
+
+```bash
+# B1 展开 B站 UP 主 / 合集 / 系列 / 总览链接为视频列表（--order asc|desc，--limit N；投稿列表被风控时加 --cookies-from-browser chrome）
+python scripts/expand_links.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season"
+
+# B2 批量并发准备：展开 → 抓字幕 / 提取文本 / 下载音频 → transcribe_jobs（--workers 默认 3，上限 8）
+python scripts/batch_prepare.py --url "https://space.bilibili.com/<mid>/lists/<id>?type=season" --limit 5
+#     也可接 expand_links.py 的输出：python scripts/batch_prepare.py --links links.json
+
+# B2b（可选）投稿列表被风控时：导入 B站 cookies → 校验登录态 → 实测投稿列表接口（默认读 assets/cookies/bilibili.txt；--login 自动扫码导出）
+python scripts/login_check.py --cookies "cookies.txt" --test-space 517327498
+
+# B3 多个视频批量转写：--input-dir/--output 成对重复；共享模型并发（--workers 默认 0=自动，GPU 上限 3 线程）；参数可直接取 batch_prepare.py 的 transcribe_jobs[]
+python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-digest/A/transcript.txt" \
+  --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
+```
+
+### C. 小红书图文
+
+```bash
+# 同一命令（默认抓正文 + 全部图片）
 python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" \
   --output ".content-digest/xxxxxxxx"
 # → <id>.info.json + images/01.jpg、02.jpg…
+```
 
-# 6. 算笔记保存路径（<作者>/<yyyymmdd>-<标题>.md，并检查同名冲突）
-#    --info-json 用第 1 步输出里的 info_json 路径（B站为 <id>_p1.info.json，小红书为 <id>.info.json）
+### D. 笔记保存路径
+
+```bash
+# 算笔记保存路径（<作者>/<yyyymmdd>-<标题>.md，并检查同名冲突）
+# --info-json 用 A1 输出里的 info_json 路径（B站为 <id>_p1.info.json，小红书为 <id>.info.json）
 python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
@@ -199,13 +230,13 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 
 ## 可移植性说明
 
-去除与特定 agent、操作系统或私有环境绑定的内容：
+本仓库保持可移植的方式：
 
 - **命名统一**：`SKILL.md` 的 `name: content-digest`、`CONTENT_DIGEST_*` 环境变量、默认目录 `.content-digest/` 与安装目录同名（仓库名 `content-digest-skill`）
 - **只使用相对路径**：脚本与文档按技能目录相对引用（`scripts/...`、`references/...`），无 agent 特定占位符
-- **转写仅本地**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON` → 当前解释器 → `PATH` 上的 `python3`/`python`，无在线 API
+- **本地转写启动**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON` → 当前解释器 → `PATH` 上的 `python3` / `python`
 - **依赖最小**：小红书抓取与 B站链接展开只用标准库（`urllib` 解析 `__INITIAL_STATE__`、调接口、下图片）；抽帧 MAE 为纯 Python，不用 numpy
-- **环境自决**：`ffmpeg` 位置、模型镜像与代理只由标准环境变量决定（`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`）；`setup_check.py` 只给通用提示
+- **环境自决**：`ffmpeg` 位置、模型镜像与代理只由标准环境变量决定（`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`）
 
 ## 许可
 
