@@ -1,0 +1,230 @@
+{
+  "_template_note": "空白骨架：将占位内容替换为真实拆解结果；standard 模式可删除 D14_reception_data（无数据时），deep 模式需保留全部 16 个模块。填写后运行 python scripts/validate_pack.py <本文件>；未填写完成前校验不会通过。",
+  "schema_version": "1.0",
+  "pack_id": "KP-YYYYMMDD-001",
+  "created_at": "YYYY-MM-DD",
+  "mode": "standard",
+  "source": {
+    "work_id": "W-YYYYMMDD-001",
+    "title": "",
+    "creator": "",
+    "source_type": "novel",
+    "year": 0,
+    "version_note": "",
+    "coverage": {
+      "covered": [],
+      "omitted": [],
+      "completion": "partial",
+      "spoiler_level": "full"
+    },
+    "materials": [],
+    "evidence_index": [
+      {
+        "ref": "S-001",
+        "locator": "",
+        "note": "",
+        "quote": "",
+        "confidence": "high"
+      }
+    ]
+  },
+  "scores": {
+    "dimensions": {
+      "evidence_coverage": {
+        "score": 0,
+        "rationale": ""
+      },
+      "opening_pull": {
+        "score": 0,
+        "rationale": ""
+      },
+      "payoff_density": {
+        "score": 0,
+        "rationale": ""
+      },
+      "expectation_tension": {
+        "score": 0,
+        "rationale": ""
+      },
+      "serial_sustainability": {
+        "score": 0,
+        "rationale": ""
+      },
+      "character_memorability": {
+        "score": 0,
+        "rationale": ""
+      },
+      "style_distinctiveness": {
+        "score": 0,
+        "rationale": ""
+      },
+      "transfer_value": {
+        "score": 0,
+        "rationale": ""
+      }
+    },
+    "overall": 0.0,
+    "notes": ""
+  },
+  "modules": {
+    "D00_meta": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D01_positioning": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D02_world": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D03_theme": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D04_characters": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D05_relations": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D06_plot": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D07_opening": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D08_engine": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D09_pacing_payoffs": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D10_conflict_suspense": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D11_emotion_expectation": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D12_narration_style": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D13_chapter_craft": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D14_reception_data": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    },
+    "D15_tropes_transfer": {
+      "summary": "",
+      "data": {},
+      "strengths": [],
+      "risks": [],
+      "transferable_lessons": [],
+      "evidence_refs": [],
+      "confidence": "medium"
+    }
+  },
+  "knowledge_cards": [],
+  "ledgers": {
+    "promise_ledger": [],
+    "character_arc": [],
+    "volume_structure": [],
+    "payoff_ledger": [],
+    "suspense_foreshadow": [],
+    "chapter_blueprints": []
+  },
+  "quality_check": {
+    "evidence_ok": false,
+    "originality_ok": false,
+    "data_verified": false,
+    "notes": ""
+  }
+}

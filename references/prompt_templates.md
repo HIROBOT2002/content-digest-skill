@@ -1,6 +1,6 @@
 # 各分析类型的差异写法
 
-写作规范（两套模板、分类规则、字数限制、验收要求）统一见 `references/note_template.md`，本文不重复；这里只写四种情形的差异。
+本文只写**内容知识笔记**四种情形的差异；写作规范（两套模板、分类规则、字数限制、验收要求）统一见 `references/note_template.md`，内容作品灵感笔记的写法与验收见 `references/work_note_template.md`，均不在本文重复。
 
 ## 方法归纳
 

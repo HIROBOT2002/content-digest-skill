@@ -1,11 +1,11 @@
-# content-digest: Turn Bilibili, Xiaohongshu, and Xueqiu Content into Knowledge Notes
+# content-digest: Turn Content into Knowledge Notes and Work-Inspiration Notes
 
 English | [简体中文](README.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/format-Agent%20Skills-blue.svg)](https://agentskills.io/specification)
 
-Turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu posts into **concise, easy-to-look-up, worth-revisiting** Markdown knowledge notes: subtitles (local transcription when insufficient) → key frames / images → saved as `<creator>/<yyyymmdd>-<short-title>.md`.
+Two tracks: turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu posts into **concise, easy-to-look-up, worth-revisiting** knowledge notes (saved as `<creator>/<yyyymmdd>-<short-title>.md`); and distil novels / films / series / animation / comics into **work-inspiration notes** with transferable writing craft (`<work>-<author/director>.md`, 16 sections D00–D15).
 
 `content-digest` is maintained as a standalone, portable skill. It binds to no specific agent or private config: no path placeholders, virtualenvs, or built-in mirror URLs; the core pipeline needs only a standard Python toolchain (`yt-dlp`, `ffmpeg`, etc. installed as needed). Drop the `content-digest/` directory into your agent's skills directory and it works.
 
@@ -16,6 +16,7 @@ Turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu posts into 
 - **Xiaohongshu**: text-and-image posts fetch body text, author, publish date, tags, and all images in original order; video posts fetch text and cover, and can download video / audio directly (audio transcription, key frames).
 - **Xueqiu**: image-text posts fetch title, body (HTML converted to plain text), author, publish date, and all images in original order.
 - **Local notes (N:1 merge)**: one or more markdown / txt / html / docx / pdf files (legacy .doc must be converted first) are extracted with `scripts/ingest_notes.py` and merged into a single knowledge note with minimal knowledge compression.
+- **Content works (work-inspiration notes)**: novels / films / series / animation / comics; given a title, source material (text / subtitles / chapters, etc.) or public sources, break them down along D00–D15 and extract transferable craft (no scraping scripts needed).
 - Other platforms are not supported.
 
 **Processing (video)**
@@ -24,10 +25,11 @@ Turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu posts into 
 
 **Output**
 - **Knowledge notes**: written as Markdown notes per the unified writing spec (next section); where relationships are clear, optional Mermaid diagrams may be added per the spec, at most one per section.
+- **Work-inspiration notes**: by default a single D00–D15 inspiration note (`<work>-<author/director>.md`); structured report / knowledge cards / scoring / JSON knowledge pack / original-transfer sheet on demand.
 
 ### Writing spec at a glance
 
-Full writing spec (both templates, classification rules, length caps, Mermaid diagrams, acceptance checks): [`references/note_template.md`](references/note_template.md) (the single source of truth); below are only the ordinary template, the four length caps, naming, and K-type key points.
+The full writing spec for **knowledge notes** (ordinary / K-type templates, classification, length caps, Mermaid diagrams, acceptance): [`references/note_template.md`](references/note_template.md) (the single source of truth); below are only the ordinary template, the four length caps, naming, and K-type key points. **Work-inspiration notes** use a separate template and acceptance; see "Work-inspiration notes (D00–D15)" below.
 
 ```markdown
 # <Original title (hashtags stripped, not rewritten)>
@@ -65,6 +67,8 @@ Full writing spec (both templates, classification rules, length caps, Mermaid di
 
 **Note aggregation (N:1)**: one or more local notes (md / txt / html / docx / pdf) are extracted with `scripts/ingest_notes.py` and merged into one note with minimal knowledge compression; rules are in `references/note_template.md`「笔记聚合（N:1）」.
 
+**Work-inspiration notes (D00–D15)**: novels / films / series / animation / comics follow [`references/work_note_template.md`](references/work_note_template.md): by default a single `# 《Work Title》-Author/Director` plus sixteen sections (D00 meta, D01 promise, D02 world, D03 theme, D04 character arc, D05 relations & antagonists, D06 plot structure, D07 opening, D08 serial engine, D09 pacing & payoffs, D10 conflict & suspense, D11 emotion & expectation, D12 narration & style, D13 chapter craft, D14 reception data, D15 trope transfer) + source & boundaries; no plot recap, no chapter numbers / timecodes in the body, and knowledge-note length caps do not apply. Structured report / knowledge card / scoring / JSON knowledge pack are on demand via `assets/` templates, with JSON validated by `scripts/validate_pack.py`.
+
 ## Installation
 
 This repository follows the [Agent Skills specification](https://agentskills.io/specification): the repo root is the skill directory, and `name: content-digest` in `SKILL.md` must match the install directory name. The GitHub repo is `content-digest-skill`; name the install directory `content-digest`:
@@ -99,6 +103,7 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 - Optional: `faster-whisper` (local transcription, recommended) or `openai-whisper` (requires system ffmpeg)
 - Optional: `playwright` (only for `login_check.py --login` automatic browser-login cookie export; `pip install playwright`, drives the system Edge / Chrome, no `playwright install` needed)
 - As needed (PDF only, note aggregation): `pdftotext` (poppler) or any Python package among `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer`; scanned PDFs without a text layer need OCR / vision
+- Work-inspiration notes: no extra dependencies by default (run `scripts/validate_pack.py` only when validating an optional JSON knowledge pack; standard library only)
 
 ```bash
 pip install -U yt-dlp
@@ -145,6 +150,9 @@ Turn every video in this collection into notes https://space.bilibili.com/xxxx/l
 Turn this Bilibili column into a note https://www.bilibili.com/read/cvxxxx
 Turn this Xiaohongshu video into a note https://www.xiaohongshu.com/explore/xxxxxxxx
 Turn this Xueqiu post into a note https://xueqiu.com/xxxx/xxxx
+Turn this novel into an inspiration note I can revisit later: "死人经"
+Break down only the opening information gap in this series, and state what material you saw
+Besides the work-inspiration note, also give me a standard-mode JSON knowledge pack
 What is this video about? [URL]
 ```
 
@@ -219,6 +227,14 @@ python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.j
 python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx" --output-dir ".content-digest/notes-legacy"
 ```
 
+### F. Work-inspiration notes and knowledge-pack validation (on demand)
+
+```bash
+# By default only the D00–D15 inspiration note is produced (<work>-<author/director>.md); generate and validate a JSON knowledge pack on demand
+python scripts/validate_pack.py "outputs/W-20270101-001_WorkName/02_knowledge_pack.json"
+# → PASS: mode=..., modules=..., cards=..., ledgers=.../6, mean_score=...
+```
+
 ## Repository layout
 
 ```
@@ -228,9 +244,21 @@ content-digest/                  # repo content-digest-skill root = skill direct
 ├── LICENSE                      # MIT
 ├── config.example.env           # optional env-var template (all may stay empty)
 ├── references/
-│   ├── note_template.md         # single writing spec: templates / classification / length caps / acceptance checks
+│   ├── note_template.md         # knowledge-note writing spec: templates / classification / length caps / acceptance
+│   ├── work_note_template.md    # work-inspiration note template: D00–D15 + writing rules and acceptance
 │   ├── platform_notes.md        # platform differences (Bilibili / Xiaohongshu / Xueqiu) and troubleshooting
-│   └── prompt_templates.md      # difference guides: method summary / Q&A mode / long-material handling
+│   ├── prompt_templates.md      # knowledge-note guides: method summary / Q&A mode / long-material handling
+│   ├── 01-framework.md          # 16-dimension framework and field dictionary for works
+│   ├── 02-genre-context.md      # genre context and judgment conventions
+│   ├── 03-source-adaptation.md  # medium differences, sampling, film-to-fiction transfer
+│   ├── 04-scoring-quality.md    # scoring, evidence rules, and quality gates
+│   └── 05-schemas.md            # knowledge-pack and knowledge-card schemas
+├── assets/
+│   ├── report_template.md       # structured breakdown report template (on demand)
+│   ├── card_template.md         # knowledge card template (on demand)
+│   ├── knowledge_pack_template.json  # JSON knowledge pack template (on demand)
+│   ├── example_output.md        # example report (fictional sample)
+│   └── example_pack.json        # example knowledge pack
 ├── scripts/
 │   ├── setup_check.py           # dependency and capability check
 │   ├── download.py              # subtitles / audio / video (yt-dlp for Bilibili videos) + post dispatch (Bilibili / Xiaohongshu / Xueqiu)
@@ -241,6 +269,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── batch_prepare.py         # concurrent batch prep: subtitles / text / audio → transcribe_jobs
 │   ├── login_check.py           # Bilibili cookies import / login check / uploader-list API probe
 │   ├── ingest_notes.py          # local note aggregation: md / txt / html / docx / pdf → sources.md (N:1)
+│   ├── validate_pack.py         # JSON validation for work knowledge packs (structure / mode / scores / cards / variants)
 │   ├── extract_subtitles.py     # subtitles (SRT/VTT/JSON) → timestamped text + coverage
 │   ├── transcribe.py            # local Whisper transcription (batched inference + shared-model job threads)
 │   ├── run_local.py             # cross-platform local transcription launcher
@@ -258,7 +287,7 @@ How this repository stays portable:
 - **Unified naming**: `name: content-digest`, `CONTENT_DIGEST_*`, default dir `.content-digest/`, and the install dir name all match (repo: `content-digest-skill`)
 - **Relative paths only**: scripts and docs reference `scripts/...` / `references/...` relative to the skill directory, with no agent-specific placeholders
 - **Local transcription launcher**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` → current interpreter → `python3` / `python` on `PATH`
-- **Minimal dependencies**: Bilibili post, Xiaohongshu, and Xueqiu scraping plus Bilibili link expansion use only the standard library (`urllib` parses `__INITIAL_STATE__` / `SNOWMAN_STATUS`, calls APIs, downloads images); frame-diff MAE is pure Python, no numpy
+- **Minimal dependencies**: Bilibili post, Xiaohongshu, and Xueqiu scraping, Bilibili link expansion, and work knowledge-pack validation (`validate_pack.py`) use only the standard library (`urllib` parses `__INITIAL_STATE__` / `SNOWMAN_STATUS`, calls APIs, downloads images); frame-diff MAE is pure Python, no numpy
 - **Environment decides**: `ffmpeg` location, model mirrors, and proxies come only from standard env vars (`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`)
 
 ## License

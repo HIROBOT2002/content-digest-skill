@@ -253,12 +253,13 @@ def test_setup_check():
         and set(payload["capabilities"]) >= {
             "subtitles", "xiaohongshu_note", "bilibili_links", "audio_transcribe_local",
             "srt_conversion", "frame_extraction", "notes_ingest", "notes_pdf",
-            "bilibili_note", "xiaohongshu_video", "xueqiu_note",
+            "bilibili_note", "xiaohongshu_video", "xueqiu_note", "work_notes",
         }
         and payload["capabilities"].get("notes_ingest") is True
         and payload["capabilities"].get("bilibili_note") is True
         and payload["capabilities"].get("xiaohongshu_video") is True
         and payload["capabilities"].get("xueqiu_note") is True
+        and payload["capabilities"].get("work_notes") is True
         and "audio_transcribe_api" not in payload["capabilities"]
         and "openai_api_key" not in payload
         and isinstance(payload.get("missing_required"), list)
@@ -273,7 +274,8 @@ def test_setup_check():
 def test_cli_help():
     scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py",
                "xhs_note.py", "bili_note.py", "xueqiu_note.py", "expand_links.py",
-               "batch_prepare.py", "login_check.py", "ingest_notes.py"]
+               "batch_prepare.py", "login_check.py", "ingest_notes.py",
+               "validate_pack.py"]
     bad = []
     for name in scripts:
         proc = run([sys.executable, SCRIPTS / name, "--help"])
@@ -501,6 +503,106 @@ def test_note_template():
         "single={0} ordinary={1} k={2} shared={3} mermaid={4} n1={5}; blocks={6}, K chars={7}".format(
             single_source, ordinary_ok, k_ok, shared_ok, mermaid_ok, n1_ok, len(blocks), len(k_block)),
     )
+
+
+def test_work_notes():
+    """内容作品灵感笔记（原 content-digest-2）并入：模板、参考、资产与 validate_pack 校验。"""
+    skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    work_tpl_path = ROOT / "references" / "work_note_template.md"
+    work_tpl = work_tpl_path.read_text(encoding="utf-8") if work_tpl_path.is_file() else ""
+    blocks = _template_blocks(work_tpl)
+    block = blocks[0] if blocks else ""
+
+    # 1) D00–D15 十六节 + 来源与边界 + 四条验收
+    d_headings = ["## D%02d " % i for i in range(16)]
+    missing_d = [h for h in d_headings if h not in block]
+    acceptance = ["1. **结构对**", "2. **证据对**", "3. **分量对**", "4. **以后能用**"]
+    tpl_ok = (
+        work_tpl_path.is_file()
+        and len(blocks) == 1
+        and "# 《作品名》-作者/导演" in block
+        and "> <一句总发现" in block
+        and not missing_d
+        and "## 来源与边界" in block
+        and all(a in work_tpl for a in acceptance)
+        and "适用范围：小说、电影、剧集、动画、漫画" in work_tpl
+        and "references/note_template.md" in work_tpl
+        and "## D00 元信息与平台坐标" in work_tpl
+        and "## D15 套路库存与原创转化" in work_tpl
+    )
+    check(
+        "作品灵感笔记模板：D00–D15 十六节 + 来源与边界 + 四条验收；与知识笔记模板并列声明",
+        tpl_ok,
+        "blocks={0} D missing={1}".format(len(blocks), missing_d or "none"),
+    )
+
+    # 2) 参考文件、资产与交叉引用
+    refs = ["01-framework.md", "02-genre-context.md", "03-source-adaptation.md",
+            "04-scoring-quality.md", "05-schemas.md"]
+    assets = ["report_template.md", "card_template.md", "knowledge_pack_template.json",
+              "example_output.md", "example_pack.json"]
+    ref_texts = {name: (ROOT / "references" / name).read_text(encoding="utf-8")
+                 for name in refs if (ROOT / "references" / name).is_file()}
+    missing_files = [name for name in refs if name not in ref_texts] + \
+                    [name for name in assets if not (ROOT / "assets" / name).is_file()]
+    refs_ok = (
+        not missing_files
+        and len(ref_texts) == 5
+        and "# 01 · 十六维拆解框架与字段字典" in ref_texts.get("01-framework.md", "")
+        and "# 02 · 类型语境与判断口径" in ref_texts.get("02-genre-context.md", "")
+        and "# 03 · 媒介差异、抽样与影视转译" in ref_texts.get("03-source-adaptation.md", "")
+        and "# 04 · 评分、证据规则与质量门" in ref_texts.get("04-scoring-quality.md", "")
+        and "# 05 · 知识包与知识卡字段规范" in ref_texts.get("05-schemas.md", "")
+        and "work_note_template.md" in ref_texts.get("01-framework.md", "")
+        and "work_note_template.md" in ref_texts.get("04-scoring-quality.md", "")
+        and "../note_template.md" not in ref_texts.get("01-framework.md", "")
+        and "../note_template.md" not in ref_texts.get("04-scoring-quality.md", "")
+        and "def validate_pack(" in (ROOT / "scripts" / "validate_pack.py").read_text(encoding="utf-8")
+    )
+    check(
+        "作品笔记参考与资产齐全：01–05 参考（01/04 指向 work_note_template）、报告 / 知识卡 / 知识包模板与示例",
+        refs_ok,
+        "missing={0}".format(missing_files or "none"),
+    )
+
+    # 3) SKILL 双主线与入口
+    skill_ok = (
+        "## 两条主线（先按任务分流）" in skill_text
+        and "## 内容作品灵感笔记（D00–D15）" in skill_text
+        and "references/work_note_template.md" in skill_text
+        and "references/01-framework.md" in skill_text
+        and "references/05-schemas.md" in skill_text
+        and "assets/example_pack.json" in skill_text
+        and "scripts/validate_pack.py" in skill_text
+        and "拆解这部作品" in skill_text
+        and "长文通读工作法" in skill_text
+        and "## 保存笔记（内容知识笔记）" in skill_text
+        and "## 工作流程（内容知识笔记）" in skill_text
+    )
+    check("SKILL.md 双主线：知识笔记 / 作品灵感笔记分流与作品流程、参考、资产入口齐全", skill_ok)
+
+    # 4) validate_pack 行为：示例通过、空白模板不通过、--help 可用
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        proc_help = run([sys.executable, SCRIPTS / "validate_pack.py", "--help"])
+        proc_ok = run([sys.executable, SCRIPTS / "validate_pack.py", ROOT / "assets" / "example_pack.json"])
+        proc_bad = run([sys.executable, SCRIPTS / "validate_pack.py",
+                        ROOT / "assets" / "knowledge_pack_template.json"])
+        bad_json = tmp / "bad.json"
+        bad_json.write_text("{not json", encoding="utf-8")
+        proc_json = run([sys.executable, SCRIPTS / "validate_pack.py", bad_json])
+        proc_missing = run([sys.executable, SCRIPTS / "validate_pack.py", tmp / "nope.json"])
+        validate_ok = (
+            proc_help.returncode == 0 and "usage" in (proc_help.stdout or "").lower()
+            and proc_ok.returncode == 0 and "PASS:" in (proc_ok.stdout or "")
+            and "mode=quick" in (proc_ok.stdout or "")
+            and proc_bad.returncode == 1 and "FAILED:" in (proc_bad.stderr or "")
+            and proc_json.returncode == 1 and "invalid json" in (proc_json.stderr or "").lower()
+            and proc_missing.returncode == 1 and "not found" in (proc_missing.stderr or "").lower()
+        )
+    check("validate_pack.py：示例知识包 PASS、空白模板 FAILED、坏 JSON / 缺文件退出 1、--help 可用",
+          validate_ok,
+          "ok={0} bad={1}".format(proc_ok.returncode, proc_bad.returncode))
 
 
 def test_download_commands_and_cookies():
@@ -2639,7 +2741,7 @@ def main():
                  test_setup_check, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
                  test_xhs_note, test_xhs_video, test_bili_note, test_xueqiu_note,
-                 test_download_commands_and_cookies, test_expand_links,
+                 test_work_notes, test_download_commands_and_cookies, test_expand_links,
                  test_batch_prepare, test_login_check, test_ingest_notes,
                  test_transcribe_batch_and_thread_cap, test_transcribe_many_offline,
                  test_note_path, test_extract_frames):

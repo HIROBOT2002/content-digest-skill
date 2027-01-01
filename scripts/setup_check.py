@@ -174,6 +174,7 @@ def main():
             "frame_extraction": bool(ffmpeg["installed"] and ffprobe["installed"]),
             "notes_ingest": True,
             "notes_pdf": bool(pdf_backend),
+            "work_notes": True,
         },
         "install_hints": hints,
     }
@@ -194,6 +195,7 @@ def main():
             "frame_extraction": "关键帧抽取",
             "notes_ingest": "本地笔记聚合（md / txt / html / docx）",
             "notes_pdf": "笔记聚合 PDF 文本抽取",
+            "work_notes": "内容作品灵感笔记（D00–D15 + validate_pack）",
         }
         enabled = [labels[key] for key, ok in payload["capabilities"].items() if ok]
         print("核心依赖就绪。可用能力：" + "、".join(enabled))
