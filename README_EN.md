@@ -14,6 +14,7 @@ Turn Bilibili videos and Xiaohongshu posts into **concise, easy-to-look-up, wort
 **Input**
 - **Bilibili**: single videos; uploader / collection / series / overview links are first expanded into a video list (sortable by publish time, sliceable by count), then fetched concurrently.
 - **Xiaohongshu**: text-and-image posts fetch body text, author, publish date, tags, and all images in original order; video posts fetch text and cover first, then video / audio when needed.
+- **Local notes (N:1 merge)**: one or more markdown / txt / html / docx / pdf files (legacy .doc must be converted first) are extracted with `scripts/ingest_notes.py` and merged into a single knowledge note with minimal knowledge compression.
 - Other platforms are not supported.
 
 **Processing (video)**
@@ -61,6 +62,8 @@ Full writing spec (both templates, classification rules, length caps, Mermaid di
 
 **Mermaid diagrams (optional)**: draw only when a clear relationship is genuinely easier to grasp, at most one per section; when no clear relationship exists, draw nothing and leave no placeholder.
 
+**Note aggregation (N:1)**: one or more local notes (md / txt / html / docx / pdf) are extracted with `scripts/ingest_notes.py` and merged into one note with minimal knowledge compression; rules are in `references/note_template.md`「笔记聚合（N:1）」.
+
 ## Installation
 
 This repository follows the [Agent Skills specification](https://agentskills.io/specification): the repo root is the skill directory, and `name: content-digest` in `SKILL.md` must match the install directory name. The GitHub repo is `content-digest-skill`; name the install directory `content-digest`:
@@ -94,6 +97,7 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 - As needed: `yt-dlp` (Bilibili videos and Xiaohongshu video posts; not needed for image posts), `ffmpeg` / `ffprobe` (recommended, for audio extraction, key frames, subtitle-to-srt conversion)
 - Optional: `faster-whisper` (local transcription, recommended) or `openai-whisper` (requires system ffmpeg)
 - Optional: `playwright` (only for `login_check.py --login` automatic browser-login cookie export; `pip install playwright`, drives the system Edge / Chrome, no `playwright install` needed)
+- As needed (PDF only, note aggregation): `pdftotext` (poppler) or any Python package among `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer`; scanned PDFs without a text layer need OCR / vision
 
 ```bash
 pip install -U yt-dlp
@@ -199,6 +203,13 @@ python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" 
 python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
+### E. Local note aggregation (N:1)
+
+```bash
+# Extract one or more notes (files or directories) → sources.md / sources.json, then write one note per note_template
+python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx" --output-dir ".content-digest/notes-legacy"
+```
+
 ## Repository layout
 
 ```
@@ -218,6 +229,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── expand_links.py          # Bilibili uploader / collection / series link → video list (stdlib only)
 │   ├── batch_prepare.py         # concurrent batch prep: subtitles / text / audio → transcribe_jobs
 │   ├── login_check.py           # Bilibili cookies import / login check / uploader-list API probe
+│   ├── ingest_notes.py          # local note aggregation: md / txt / html / docx / pdf → sources.md (N:1)
 │   ├── extract_subtitles.py     # subtitles (SRT/VTT/JSON) → timestamped text + coverage
 │   ├── transcribe.py            # local Whisper transcription (batched inference + shared-model job threads)
 │   ├── run_local.py             # cross-platform local transcription launcher

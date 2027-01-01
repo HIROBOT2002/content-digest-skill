@@ -1,6 +1,6 @@
 ---
 name: content-digest
-description: 把 B站视频、B站 UP 主投稿 / 合集 / 系列链接、小红书图文笔记整理成值得反复阅读、精炼好查的知识库笔记：优先抓官方 / 自动字幕，字幕缺失或覆盖不足时用本地 Whisper 转写音频（不使用在线 API），画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析，小红书图文则逐张读图并提取正文；UP 主空间、合集、系列链接会先自动展开为全部视频链接再逐个走同一流程；结果按 UP 主 / 作者建文件夹、以「发布日期-标题」命名，按统一写作规范（参考 references/note_template.md）写成 Markdown 笔记：普通笔记按体量总字数上限写「原标题 → 摘要 → 按主题展开 → 来源 / 限制」，面试题库、考点清单等以可独立检索的题目 / 知识点为主体的内容按 K 类整理为知识清单、保留全部原文单元并做覆盖核对；关系清晰处可按规范配轻量 Mermaid 插图。当用户给出 B站视频或小红书链接、B站 UP 主 / 合集 / 系列链接，要求总结、归纳方法、回答「这个视频讲了什么 / 里面提到哪些步骤」时使用。
+description: 把 B站视频、B站 UP 主投稿 / 合集 / 系列链接、小红书图文笔记整理成值得反复阅读、精炼好查的知识库笔记：优先抓官方 / 自动字幕，字幕缺失或覆盖不足时用本地 Whisper 转写音频（不使用在线 API），画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析，小红书图文则逐张读图并提取正文；UP 主空间、合集、系列链接会先自动展开为全部视频链接再逐个走同一流程；结果按 UP 主 / 作者建文件夹、以「发布日期-标题」命名，按统一写作规范（参考 references/note_template.md）写成 Markdown 笔记：普通笔记按体量总字数上限写「原标题 → 摘要 → 按主题展开 → 来源 / 限制」，面试题库、考点清单等以可独立检索的题目 / 知识点为主体的内容按 K 类整理为知识清单、保留全部原文单元并做覆盖核对；关系清晰处可按规范配轻量 Mermaid 插图；也支持把一份或一批本地笔记文件（markdown / txt / html / docx / pdf 等）聚合成一篇知识笔记（N:1，少做知识压缩）。当用户给出 B站视频或小红书链接、B站 UP 主 / 合集 / 系列链接，要求总结、归纳方法、回答「这个视频讲了什么 / 里面提到哪些步骤」时使用。
 ---
 
 # 内容消化为知识笔记
@@ -14,11 +14,13 @@ description: 把 B站视频、B站 UP 主投稿 / 合集 / 系列链接、小红
 | 哔哩哔哩（B站） | `bilibili.com`、`b23.tv` | yt-dlp | 字幕、音频转写、关键帧 |
 | 哔哩哔哩（B站）聚合链接 | UP 主 `space.bilibili.com/<mid>`（`/video`）、合集 `…/lists/<id>?type=season`、系列 `…/lists/<id>?type=series`、旧版 `/channel/collectiondetail?sid=`、`/channel/seriesdetail?sid=`、总览 `…/lists` | 内置 `scripts/expand_links.py`（纯标准库）展开 + `scripts/batch_prepare.py` 并发准备 | 先展开为视频列表，再并发抓取全部视频的字幕 / 音频，最后逐个写笔记 |
 | 小红书（图文） | `xiaohongshu.com/explore/<id>`、`/discovery/item/<id>`、`xhslink.com` 短链 | 内置 `scripts/xhs_note.py` | 标题、正文、全部图片 |
+| 本地笔记聚合（N:1） | `.md` / `.markdown` / `.txt` / `.html` / `.docx` / `.doc` / `.pdf` 文件，或包含它们的目录 | 内置 `scripts/ingest_notes.py`（md / txt / html / docx 纯标准库；pdf 需 `pdftotext` 或 Python PDF 库；`.doc` 需 antiword） | 全部来源合并为一篇知识笔记（少做知识压缩） |
 
-- 仅支持 B站视频与小红书笔记；其他平台的链接 `download.py` 会直接返回「不支持的链接」，不要尝试绕过，如实告诉用户当前只支持这两个平台。
+- 在线链接仅支持 B站视频与小红书笔记；本地笔记文件走下方「已有笔记聚合（N:1）」。其他平台的链接 `download.py` 会直接返回「不支持的链接」，不要尝试绕过，如实告诉用户当前只支持这两个平台。
 - B站聚合链接（UP 主空间 / 合集 / 系列 / 总览）先用 `expand_links.py` 展开为视频链接（见步骤 2），再用 `batch_prepare.py` 按视频并发抓字幕 / 音频；`download.py` 不直接接受聚合链接，会报错并提示先展开。
 - 小红书默认按**图文笔记**抓取（正文 + 图片，见步骤 2）：图片就是全部素材，没有字幕和音频，**跳过步骤 3、4、5**，直接逐张读图并写笔记。
 - 小红书**视频笔记**（输出里 `has_video: true`）先按图文抓正文与封面，需要视频 / 音频时再对同一链接加 `--video` / `--audio` 走 yt-dlp（无字幕，要转写走步骤 4）。
+- 本地笔记聚合（N:1）不走抓取 / 转写 / 抽帧：见下方「已有笔记聚合（N:1）」。
 
 ## 环境约定
 
@@ -33,6 +35,20 @@ description: 把 B站视频、B站 UP 主投稿 / 合集 / 系列链接、小红
   - `HTTPS_PROXY` / `HTTP_PROXY`：访问 B站 / 小红书等站点所需的代理（yt-dlp 与脚本均会读取）。
   - `WHISPER_DISABLE_VAD=1`：强制关闭 VAD（默认开启；VAD 把语音全滤掉，或 onnxruntime 缺失 / 加载失败时，脚本会自动关闭 VAD 重试）。
 - 工具映射：文中「查看关键帧」「读取图片」「展示文件」等动作，由目标 agent 用自己的文件读取 / 多模态读图 / 文件输出能力完成；读不了图片时直说「未做画面分析 / 未读图」，不要假装看过。
+- 笔记聚合依赖：`scripts/ingest_notes.py` 的 md / txt / html / docx 抽取只用标准库；PDF 需 `pdftotext`（poppler）或 `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer` 之一；旧版 `.doc` 需 `antiword` 或先另存为 `.docx` / `.pdf` / `.md`。
+
+## 已有笔记聚合（N:1）
+
+用户给的是一个或一批本地知识笔记文件（markdown / txt / html / docx / pdf 等，可混合，也可给目录）时，不走步骤 1–5：
+
+```bash
+python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx" --output-dir ".content-digest/notes-legacy"
+```
+
+- 输出 JSON：`work_dir`、`combined_file`（`sources.md`，每份来源以 `# [来源 NN]` 分段）、`manifest_file`、`sources[]`（序号、文件名、格式、标题、作者 / 发布日期 / 链接、char_count、pages、extractor、duplicate_of、error / hint、warnings）与 `warnings`。
+- 读取 `combined_file`（必要时看 `sources.json`），按 `references/note_template.md`「笔记聚合（N:1）」写 **一篇** 知识笔记：仍按内容结构判普通 / K 类；只做去重、归并、条目化，**少做知识压缩**，保留全部独立知识点、数字、条件、反例、步骤；来源逐份列出，覆盖核对逐来源写 M / C。
+- 某来源 `error` 非空（如旧版 `.doc` 无 antiword、扫描版 PDF 无文本层）→ 如实写进笔记「限制」行或告知用户，不编造该来源内容；扫描 PDF 可由具备视觉能力的 agent 逐页读图补充。
+- 保存路径：没有单一作者时目录用共同作者或 `聚合笔记`，日期取主来源发布日期，缺失用整理日并注明「（整理日）」。
 
 ## 工作流程
 
@@ -42,7 +58,7 @@ description: 把 B站视频、B站 UP 主投稿 / 合集 / 系列链接、小红
 python scripts/setup_check.py
 ```
 
-输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）、`capabilities`（能力矩阵，含 `xiaohongshu_note`、`bilibili_links`）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的独立解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。缺项时先告诉用户缺什么、怎么装，再决定是否继续：
+输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）、`capabilities`（能力矩阵，含 `xiaohongshu_note`、`bilibili_links`、`notes_ingest`、`notes_pdf`）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的独立解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。缺项时先告诉用户缺什么、怎么装，再决定是否继续：
 
 - `yt-dlp`：`pip install -U yt-dlp`（或系统包管理器 / 可执行文件）。
 - `ffmpeg` / `ffprobe`：用系统包管理器安装，或下载静态包并把可执行文件目录加入 `PATH`（或设置 `CONTENT_DIGEST_FFMPEG_DIR`）。
@@ -169,7 +185,7 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 
 ### 步骤 6：写作
 
-结合 `transcript.txt`、关键帧、图片、元信息（标题 / 时长 / UP 主或作者 / 发布日期 / 正文），按 `references/note_template.md`（唯一写作规范）完成：先按内容结构判普通笔记或 K 类，再选对应模板，遵守字数上限 / 单条目标与验收要求。要求：
+结合 `transcript.txt`、关键帧、图片、元信息（标题 / 时长 / UP 主或作者 / 发布日期 / 正文），按 `references/note_template.md`（唯一写作规范）完成：先按内容结构判普通笔记或 K 类，再选对应模板，遵守字数上限 / 单条目标与验收要求。若输入是已有笔记聚合（N:1），按「已有笔记聚合（N:1）」与 `references/note_template.md`「笔记聚合（N:1）」执行。要求：
 
 - 类型判定看内容结构（主体是否为可独立检索的题目 / 知识点），不凭「课程」等标题或语速硬判；细则见 `references/note_template.md`。
 - 明确区分「语音 / 字幕里说的」「画面里看到的」「正文 / 图片里写的」；标题照原文、只去话题标签，不改写。
@@ -186,6 +202,7 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 - **笔记模式（默认）**：含普通笔记与知识密集型（K 类）两套模板；分类、字数与验收要求见 `references/note_template.md`（唯一写作规范）。
 - **方法归纳**：写法差异见 `references/prompt_templates.md`。
 - **问答模式**：直接给结论和依据，不套笔记模板；写法差异见 `references/prompt_templates.md`。
+- **笔记聚合（N:1）**：输入一份或一批本地笔记，输出一篇知识笔记（见「已有笔记聚合（N:1）」）。
 
 ## 保存笔记
 
@@ -197,6 +214,7 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 
 - **目录名**：`uploader`（B站 UP 主 / 小红书博主昵称）；只保留字母数字（含中文）与连字符，空则 `未知作者`。
 - **文件名**：`yyyymmdd-标题简述.md`。`yyyymmdd` 取内容**发布日期**（`*.info.json` 的 `upload_date`）；解析不到时用整理当天，并在「来源」的日期后注明「（整理日）」。标题简述去掉话题标签与标点，最长 30 字。
+- **笔记聚合（N:1）的输出路径**：默认 `./<共同作者或聚合笔记>/<yyyymmdd>-<标题简述>.md`；日期取主来源发布日期，缺失用整理日并标「（整理日）」。
 - 用脚本算路径并检查同名冲突（不会写文件内容）：
 
 ```bash
@@ -239,6 +257,7 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 | 小红书部分图片下载失败 | 输出 JSON 的 `failed_images` / `warnings` 会列出；在笔记「限制」行写「N 张中 M 张失败」，并检查是否缺关键信息 |
 | 转写报缺依赖 | 提示 `pip install faster-whisper`，或用 `CONTENT_DIGEST_PYTHON` 指定已有环境 |
 | GPU 初始化 / 推理失败 | 自动回落 CPU 重试，无需改参数；仍失败再查 cuDNN / cuBLAS |
+| 笔记聚合时 PDF 无文本层 / 旧版 .doc 无法解析 | 如实写入「限制」或告知用户；旧版 .doc 另存为 .docx / .pdf / .md；扫描 PDF 需 OCR / 视觉读图，不编造 |
 
 细节排障见 `references/platform_notes.md`。
 

@@ -14,6 +14,7 @@
 **输入**
 - **B站**：单视频；UP 主投稿 / 合集 / 系列 / 总览等聚合链接先展开为视频列表（可按发布时间排序、按数量截取），再并发抓取。
 - **小红书**：图文笔记抓正文、作者、发布日期、标签与全部图片（按原顺序）；视频笔记先抓正文与封面，需要时再取视频 / 音频。
+- **本地笔记（N:1 聚合）**：一份或一批 markdown / txt / html / docx / pdf 文件（旧版 .doc 需先转换），用 `scripts/ingest_notes.py` 抽取后合并为一篇知识笔记，少做知识压缩。
 - 其他平台不支持。
 
 **处理（视频）**
@@ -61,6 +62,8 @@
 
 **Mermaid 插图（可选）**：只在关系清晰、确实更易看懂时画，每节最多 1 张；没有明确关系就不画，也不留占位。
 
+**笔记聚合（N:1）**：一份或一批本地笔记（md / txt / html / docx / pdf）用 `scripts/ingest_notes.py` 抽取后合并为一篇笔记；少做知识压缩，不删知识点，规则见 `references/note_template.md`「笔记聚合（N:1）」。
+
 ## 安装
 
 遵循 [Agent Skills 规范](https://agentskills.io/specification)：仓库根目录即技能目录，`SKILL.md` 的 `name: content-digest` 须与安装目录名一致。仓库名为 `content-digest-skill`，安装目录请命名为 `content-digest`：
@@ -94,6 +97,7 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 - 按需：`yt-dlp`（B站视频与小红书视频笔记，纯图文不需要）、`ffmpeg` / `ffprobe`（推荐，用于抽音频、抽帧、字幕转 srt）
 - 可选：`faster-whisper`（本地转写，推荐）或 `openai-whisper`（需系统 ffmpeg）
 - 可选：`playwright`（仅 `login_check.py --login` 自动导出浏览器登录态用；`pip install playwright`，驱动系统已装 Edge / Chrome，无需 `playwright install`）
+- 按需（仅笔记聚合的 PDF）：`pdftotext`（poppler）或 Python 包 `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer` 任一；扫描版 PDF 无文本层需 OCR / 视觉识别
 
 ```bash
 pip install -U yt-dlp
@@ -199,6 +203,13 @@ python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" 
 python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
+### E. 本地笔记聚合（N:1）
+
+```bash
+# 抽取一份或一批笔记（文件或目录均可）→ sources.md / sources.json，再按 note_template 写成一篇笔记
+python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx" --output-dir ".content-digest/notes-legacy"
+```
+
 ## 目录结构
 
 ```
@@ -218,6 +229,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── expand_links.py          # B站 UP 主 / 合集 / 系列链接 → 视频链接列表（纯标准库）
 │   ├── batch_prepare.py         # 批量并发准备：抓字幕 / 提取文本 / 下载音频 → transcribe_jobs
 │   ├── login_check.py           # B站 cookies 导入 / 登录态校验 / 投稿列表接口实测
+│   ├── ingest_notes.py          # 本地笔记聚合：md / txt / html / docx / pdf → sources.md（N:1）
 │   ├── extract_subtitles.py     # 字幕（SRT/VTT/JSON）→ 带时间戳文本 + 覆盖率
 │   ├── transcribe.py            # 本地 Whisper 转写（批推理 + 共享模型多线程并发）
 │   ├── run_local.py             # 跨平台本地转写启动器

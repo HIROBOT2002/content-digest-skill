@@ -21,6 +21,7 @@ import threading
 import time
 import urllib.error
 import urllib.parse
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -221,8 +222,9 @@ def test_setup_check():
         and isinstance(payload.get("capabilities"), dict)
         and set(payload["capabilities"]) >= {
             "subtitles", "xiaohongshu_note", "bilibili_links", "audio_transcribe_local",
-            "srt_conversion", "frame_extraction",
+            "srt_conversion", "frame_extraction", "notes_ingest", "notes_pdf",
         }
+        and payload["capabilities"].get("notes_ingest") is True
         and "audio_transcribe_api" not in payload["capabilities"]
         and "openai_api_key" not in payload
         and isinstance(payload.get("missing_required"), list)
@@ -236,7 +238,8 @@ def test_setup_check():
 
 def test_cli_help():
     scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py",
-               "xhs_note.py", "expand_links.py", "batch_prepare.py", "login_check.py"]
+               "xhs_note.py", "expand_links.py", "batch_prepare.py", "login_check.py",
+               "ingest_notes.py"]
     bad = []
     for name in scripts:
         proc = run([sys.executable, SCRIPTS / name, "--help"])
@@ -388,7 +391,7 @@ def test_note_template():
         "发布日期缺失而用了整理日，在日期后明确标「（整理日）」",
         "**仅在确有其事时**写明；没有就删掉整行，不写「存疑：无」",
         "删掉固定「生成」行",
-        "## 六、验收要求（写完逐项自检）",
+        "## 七、验收要求（写完逐项自检）",
         "总字数 ≤ 对应体量上限（摘要 + 可选要点 + 正文 + 行动；不含来源与限制）",
         "覆盖核对按原文独立单元计（M / C 不按输出条数）",
     ]
@@ -403,7 +406,7 @@ def test_note_template():
 
     # 5) Mermaid 插图规范（可选）：规则、骨架、色板与验收项
     mermaid_rules = [
-        "## 五、Mermaid 插图（可选）",
+        "## 六、Mermaid 插图（可选）",
         "**只在图能让原文中的关系更容易看懂时才画**",
         "放在对应段落之后，**每节最多 1 张**",
         "没有明确关系，或只是把段落换成几个色块，就不画，也不留占位",
@@ -438,12 +441,31 @@ def test_note_template():
         and "仅仅并列的项目用 A，不画成层级" in tpl_text
     )
 
-    ok = single_source and ordinary_ok and k_ok and shared_ok and mermaid_ok
+    # 6) 笔记聚合（N:1）：规则、模板落位与 SKILL / prompt_templates 入口
+    n1_rules = [
+        "## 五、笔记聚合（N:1）",
+        "输出**仅一篇**符合本规范的笔记",
+        "**少压缩原则**：只做去重、同主题归并、条目化与格式整理；**保留**每份来源的全部独立知识点",
+        "**来源**：逐份列出来源",
+        "**覆盖核对（N:1 必写，普通 / K 类都写）**：逐份来源写 `来源 NN：原文 M 个单元，已覆盖 C 个`",
+        "**冲突**：来源之间说法不一致时并列保留并标来源编号",
+        "普通笔记不套用视频 / 图数四档字数上限",
+        "**笔记聚合（N:1）**：只输出一篇；按来源逐份列出来源",
+    ]
+    n1_ok = (
+        all(r in tpl_text for r in n1_rules)
+        and "## 已有笔记聚合（N:1）" in skill_text
+        and "ingest_notes.py" in skill_text and "少做知识压缩" in skill_text
+        and "## 笔记聚合（N:1）" in prompt_text
+        and "笔记聚合（N:1）" in skill_text
+    )
+
+    ok = single_source and ordinary_ok and k_ok and shared_ok and mermaid_ok and n1_ok
     check(
-        "写作规范单一来源：模板/分类/字数/验收只在 note_template.md；SKILL.md 无重复模板；prompt_templates 只留差异；Mermaid 插图规范/骨架/色板齐全；旧规则清理齐全",
+        "写作规范单一来源：模板/分类/字数/验收只在 note_template.md；SKILL.md 无重复模板；prompt_templates 只留差异；Mermaid 插图规范/骨架/色板齐全；笔记聚合 N:1 规则与入口齐全；旧规则清理齐全",
         ok,
-        "single={0} ordinary={1} k={2} shared={3} mermaid={4}; blocks={5}, K chars={6}".format(
-            single_source, ordinary_ok, k_ok, shared_ok, mermaid_ok, len(blocks), len(k_block)),
+        "single={0} ordinary={1} k={2} shared={3} mermaid={4} n1={5}; blocks={6}, K chars={7}".format(
+            single_source, ordinary_ok, k_ok, shared_ok, mermaid_ok, n1_ok, len(blocks), len(k_block)),
     )
 
 
@@ -1507,6 +1529,159 @@ def test_login_check():
           login_auto_ok, "rc_login={0} source={1}".format(rc_login, out_login.get("cookie_source")))
 
 
+def _make_minimal_pdf(text):
+    content = ("BT /F1 18 Tf 72 720 Td (" + text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ") Tj ET").encode("latin-1")
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length " + str(len(content)).encode() + b" >>\nstream\n" + content + b"\nendstream",
+    ]
+    pdf = b"%PDF-1.4\n"
+    offsets = []
+    for i, obj in enumerate(objs, 1):
+        offsets.append(len(pdf))
+        pdf += ("%d 0 obj\n" % i).encode() + obj + b"\nendobj\n"
+    xref = len(pdf)
+    pdf += ("xref\n0 %d\n" % (len(objs) + 1)).encode() + b"0000000000 65535 f \n"
+    for off in offsets:
+        pdf += ("%010d 00000 n \n" % off).encode()
+    pdf += ("trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)).encode()
+    return pdf
+
+
+def test_ingest_notes():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import ingest_notes
+    except Exception as exc:  # noqa: BLE001
+        check("ingest_notes 可导入", False, "{0}: {1}".format(type(exc).__name__, exc))
+        return
+
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        notes = tmp / "notes"
+        (notes / "sub").mkdir(parents=True)
+        md = notes / "a.md"
+        md.write_text(
+            "---\ntitle: 原始笔记标题\nauthor: 张三\ndate: 2026-01-01\n"
+            "url: https://example.com/a\n---\n# 原标题\n\n- 要点 A\n- 要点 B\n",
+            encoding="utf-8")
+        (notes / "a_copy.md").write_text(md.read_text(encoding="utf-8"), encoding="utf-8")
+        txt = notes / "sub" / "b.txt"
+        txt.write_text("这是一份纯文本笔记。\n包含两行内容。\n", encoding="utf-8")
+        html = notes / "c.html"
+        html.write_text(
+            "<html><head><title>网页笔记标题</title><style>.x{color:red}</style></head>"
+            "<body><h1>网页大标题</h1><p>网页正文内容。</p><ul><li>条目一</li><li>条目二</li></ul>"
+            "<script>alert(1)</script></body></html>", encoding="utf-8")
+        docx = tmp / "d.docx"
+        doc_xml = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+            '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>聚合测试标题</w:t></w:r></w:p>'
+            '<w:p><w:r><w:t>第一段内容。</w:t></w:r></w:p>'
+            '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>'
+            '<w:r><w:t>列表项一</w:t></w:r></w:p>'
+            '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>列A</w:t></w:r></w:p></w:tc>'
+            '<w:tc><w:p><w:r><w:t>列B</w:t></w:r></w:p></w:tc></w:tr>'
+            '<w:tr><w:tc><w:p><w:r><w:t>值1</w:t></w:r></w:p></w:tc>'
+            '<w:tc><w:p><w:r><w:t>值2</w:t></w:r></w:p></w:tc></w:tr></w:tbl>'
+            '</w:body></w:document>')
+        core_xml = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+            'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/">'
+            '<dc:title>Word 文档标题</dc:title><dc:creator>李四</dc:creator>'
+            '<dcterms:created>2025-12-31T00:00:00Z</dcterms:created></cp:coreProperties>')
+        with zipfile.ZipFile(docx, "w") as zf:
+            zf.writestr("word/document.xml", doc_xml)
+            zf.writestr("docProps/core.xml", core_xml)
+        pdf = tmp / "e.pdf"
+        pdf.write_bytes(_make_minimal_pdf("Hello PDF Note 2026"))
+        out_dir = tmp / "work"
+        proc = run([sys.executable, SCRIPTS / "ingest_notes.py",
+                    "--inputs", notes, docx, pdf, "--output-dir", out_dir])
+        try:
+            payload = parse_json_stdout(proc.stdout)
+        except ValueError:
+            payload = {}
+        by_name = {s.get("name"): s for s in payload.get("sources", [])}
+        pdf_backend = ingest_notes.pdf_backend()
+        expected_ok = 6 if pdf_backend else 5
+        a = by_name.get("a.md", {})
+        a_copy = by_name.get("a_copy.md", {})
+        b = by_name.get("b.txt", {})
+        c = by_name.get("c.html", {})
+        d = by_name.get("d.docx", {})
+        e = by_name.get("e.pdf", {})
+        d_text = Path(d["text_file"]).read_text(encoding="utf-8") if d.get("text_file") else ""
+        c_text = Path(c["text_file"]).read_text(encoding="utf-8") if c.get("text_file") else ""
+        pdf_ok = (e.get("error") is None and e.get("pages") == 1
+                  and "Hello PDF Note 2026" in Path(e.get("text_file") or "").read_text(encoding="utf-8")) if pdf_backend else (
+                  bool(e.get("error")) and "PDF" in str(e.get("error")))
+        combined = Path(payload.get("combined_file") or "").read_text(encoding="utf-8") if payload.get("combined_file") and Path(payload.get("combined_file")).is_file() else ""
+        manifest_ok = False
+        if payload.get("manifest_file") and Path(payload["manifest_file"]).is_file():
+            manifest_ok = json.loads(Path(payload["manifest_file"]).read_text(encoding="utf-8")).get("ok_count") == expected_ok
+        core_ok = (
+            proc.returncode == 0 and payload.get("success") is True
+            and payload.get("count") == 6 and payload.get("ok_count") == expected_ok
+            and payload.get("error_count") == 6 - expected_ok
+            and payload.get("formats", {}).get("markdown") == 2
+            and payload.get("formats", {}).get("text") == 1
+            and payload.get("formats", {}).get("html") == 1
+            and payload.get("formats", {}).get("docx") == 1
+            and (payload.get("formats", {}).get("pdf") == 1) == bool(pdf_backend)
+            and a.get("title") == "原始笔记标题" and a.get("author") == "张三"
+            and a.get("published") == "2026-01-01" and a.get("url") == "https://example.com/a"
+            and a_copy.get("duplicate_of") == a.get("index")
+            and b.get("title") == "b" and b.get("char_count", 0) > 0
+            and c.get("title") == "网页笔记标题"
+            and "网页正文内容" in c_text and "条目一" in c_text
+            and "color:red" not in c_text and "alert(1)" not in c_text
+            and d.get("title") == "Word 文档标题" and d.get("author") == "李四"
+            and d.get("published") == "2025-12-31"
+            and "聚合测试标题" in d_text and "- 列表项一" in d_text
+            and "| 列A | 列B |" in d_text and "| 值1 | 值2 |" in d_text
+            and pdf_ok
+        )
+        check("ingest_notes 抽取：md 元信息 / txt / html（去脚本样式）/ docx（标题、列表、表格）/ pdf 文本 / 输入目录递归与重复标记",
+              core_ok, "rc={0} count={1} ok={2} formats={3} pdf_backend={4}".format(
+                  proc.returncode, payload.get("count"), payload.get("ok_count"), payload.get("formats"), pdf_backend))
+
+        combined_ok = (
+            combined.startswith("# 输入来源合并稿")
+            and "# [来源 01]" in combined and "# [来源 02]" in combined
+            and "要点 A" in combined and "第一段内容" in combined
+            and "由 scripts/ingest_notes.py 生成" in combined
+            and manifest_ok
+        )
+        # 失败路径：不支持的格式 + 旧版 .doc（假 OLE 头，非 zip）
+        bad_file = tmp / "bad.xyz"
+        bad_file.write_text("x", encoding="utf-8")
+        doc_file = tmp / "legacy.doc"
+        doc_file.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64)
+        proc_bad = run([sys.executable, SCRIPTS / "ingest_notes.py",
+                        "--inputs", bad_file, doc_file, "--output-dir", tmp / "work_bad"])
+        try:
+            bad_payload = parse_json_stdout(proc_bad.stdout)
+        except ValueError:
+            bad_payload = {}
+        bad_sources = {s.get("name"): s for s in bad_payload.get("sources", [])}
+        bad_ok = (
+            proc_bad.returncode == 1 and bad_payload.get("success") is False
+            and bad_payload.get("count") == 2 and bad_payload.get("ok_count") == 0
+            and "所有来源都提取失败" in str(bad_payload.get("error"))
+            and "不支持的文件格式" in str(bad_sources.get("bad.xyz", {}).get("error"))
+            and bool(bad_sources.get("legacy.doc", {}).get("error"))
+            and "doc" in str(bad_sources.get("legacy.doc", {}).get("error")).lower()
+        )
+        check("ingest_notes 输出 sources.md 分段与 sources.json 清单；不支持的格式 / 旧版 .doc 给出明确错误并退出 1",
+              combined_ok and bad_ok, "combined={0} bad={1}".format(combined_ok, bad_ok))
+
+
 def test_transcribe_batch_and_thread_cap():
     sys.path.insert(0, str(SCRIPTS))
     try:
@@ -1919,7 +2094,7 @@ def main():
                  test_setup_check, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
                  test_xhs_note, test_download_commands_and_cookies, test_expand_links,
-                 test_batch_prepare, test_login_check,
+                 test_batch_prepare, test_login_check, test_ingest_notes,
                  test_transcribe_batch_and_thread_cap, test_transcribe_many_offline,
                  test_note_path, test_extract_frames):
         try:

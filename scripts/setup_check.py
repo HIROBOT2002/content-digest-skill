@@ -38,6 +38,16 @@ def check_module(module: str):
         return False
 
 
+def detect_pdf_backend():
+    """笔记聚合 PDF 文本抽取后端：pdftotext 或 Python 模块；没有返回空串。"""
+    if shutil.which("pdftotext"):
+        return "pdftotext"
+    for module in ("pypdf", "PyPDF2", "fitz", "pdfplumber", "pdfminer"):
+        if check_module(module):
+            return module
+    return ""
+
+
 def probe_faster_whisper(python_exe: str) -> bool:
     """判断某个解释器能否 import faster_whisper。"""
     try:
@@ -76,6 +86,8 @@ def install_hint(key: str) -> str:
         return "pip install faster-whisper  （本地转写，推荐，无需系统 ffmpeg）"
     if key == "whisper":
         return "pip install openai-whisper  （需系统 ffmpeg，包体较大）"
+    if key == "notes_pdf":
+        return "安装 poppler 的 pdftotext，或 pip install pypdf（仅笔记聚合的 PDF 需要）"
     return ""
 
 
@@ -84,6 +96,7 @@ def main():
     yt_dlp = check_command("yt-dlp", "--version")
     ffmpeg = check_command("ffmpeg", "-version")
     ffprobe = check_command("ffprobe", "-version")
+    pdf_backend = detect_pdf_backend()
 
     modules = {name: check_module(name)
                for name in ("faster_whisper", "whisper")}
@@ -129,6 +142,14 @@ def main():
         hints.append(install_hint("faster_whisper"))
 
     print()
+    if pdf_backend:
+        print("[OK]      笔记聚合 PDF 文本抽取  " + pdf_backend)
+    else:
+        print("[DEGRADED] 笔记聚合 PDF 文本抽取  未找到 pdftotext 或 pypdf / PyMuPDF / pdfplumber / pdfminer（md / txt / html / docx 不受影响）")
+        degraded.append("notes_pdf")
+        hints.append(install_hint("notes_pdf"))
+
+    print()
     print("转写仅支持本地模型（faster-whisper / openai-whisper），不使用在线 API。")
 
     payload = {
@@ -148,6 +169,8 @@ def main():
                 yt_dlp["installed"] and (modules["faster_whisper"] or modules["whisper"] or venv_python)),
             "srt_conversion": bool(ffmpeg["installed"]),
             "frame_extraction": bool(ffmpeg["installed"] and ffprobe["installed"]),
+            "notes_ingest": True,
+            "notes_pdf": bool(pdf_backend),
         },
         "install_hints": hints,
     }
@@ -163,6 +186,8 @@ def main():
             "audio_transcribe_local": "本地转写",
             "srt_conversion": "字幕转 srt",
             "frame_extraction": "关键帧抽取",
+            "notes_ingest": "本地笔记聚合（md / txt / html / docx）",
+            "notes_pdf": "笔记聚合 PDF 文本抽取",
         }
         enabled = [labels[key] for key, ok in payload["capabilities"].items() if ok]
         print("核心依赖就绪。可用能力：" + "、".join(enabled))
