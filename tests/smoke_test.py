@@ -152,6 +152,13 @@ def test_utils():
         "https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9": "6411cf99000000001300b6d9",
         "https://www.xiaohongshu.com/discovery/item/674051740000000007027a15?xsec_token=abc": "674051740000000007027a15",
         "http://xhslink.com/a/AbCd1234": "xhs-AbCd1234",
+        "https://www.bilibili.com/read/cv54575345?spm_id_from=333.1": "cv54575345",
+        "https://www.bilibili.com/read/mobile?id=54575345": "cv54575345",
+        "https://www.bilibili.com/opus/1288262718747312150": "opus1288262718747312150",
+        "https://m.bilibili.com/opus/123456": "opus123456",
+        "https://t.bilibili.com/1288305969116217393": "opus1288305969116217393",
+        "https://xueqiu.com/7442138062/423107570?from=timeline": "xq423107570",
+        "https://www.xueqiu.com/7442138062/423107570": "xq423107570",
         "https://example.com/whatever": "video",
     }
     bad = {url: utils.extract_video_id(url) for url, want in cases.items()
@@ -163,8 +170,31 @@ def test_utils():
         and utils.detect_video_platform("https://www.xiaohongshu.com/explore/6411cf99000000001300b6d9") == "xiaohongshu"
         and utils.detect_video_platform("http://xhslink.com/a/AbCd1234") == "xiaohongshu"
         and utils.detect_video_platform("https://www.youtube.com/watch?v=x") == "unknown"
-        and utils.detect_video_platform("https://example.com/v/1") == "unknown",
+        and utils.detect_video_platform("https://example.com/v/1") == "unknown"
+        and utils.detect_video_platform("https://xueqiu.com/7442138062/423107570") == "xueqiu",
     )
+    note_parse_ok = (
+        utils.parse_bilibili_note("https://www.bilibili.com/read/cv54575345?spm_id_from=333.1")
+        == {"kind": "article", "id": "cv54575345", "url": "https://www.bilibili.com/read/cv54575345"}
+        and utils.parse_bilibili_note("https://www.bilibili.com/read/mobile?id=54575345")
+        == {"kind": "article", "id": "cv54575345", "url": "https://www.bilibili.com/read/cv54575345"}
+        and utils.parse_bilibili_note("https://www.bilibili.com/opus/1288262718747312150")
+        == {"kind": "opus", "id": "1288262718747312150", "url": "https://www.bilibili.com/opus/1288262718747312150"}
+        and utils.parse_bilibili_note("https://m.bilibili.com/opus/123456")
+        == {"kind": "opus", "id": "123456", "url": "https://www.bilibili.com/opus/123456"}
+        and utils.parse_bilibili_note("https://t.bilibili.com/1288305969116217393")
+        == {"kind": "opus", "id": "1288305969116217393", "url": "https://www.bilibili.com/opus/1288305969116217393"}
+        and utils.parse_bilibili_note("https://www.bilibili.com/video/BV1xx411c7BF") is None
+        and utils.parse_bilibili_note("https://space.bilibili.com/517327498/lists") is None
+        and utils.parse_xueqiu_note("https://xueqiu.com/7442138062/423107570?from=timeline")
+        == {"uid": "7442138062", "id": "423107570", "url": "https://xueqiu.com/7442138062/423107570"}
+        and utils.parse_xueqiu_note("https://www.xueqiu.com/7442138062/423107570")
+        == {"uid": "7442138062", "id": "423107570", "url": "https://xueqiu.com/7442138062/423107570"}
+        and utils.parse_xueqiu_note("https://xueqiu.com/S/SH600519") is None
+        and utils.parse_xueqiu_note("https://xueqiu.com/7442138062") is None
+        and utils.parse_xueqiu_note("https://example.com/7442138062/423107570") is None
+    )
+    check("utils 图文链接识别：B站专栏 / opus / t.bilibili、雪球帖子与平台检测", note_parse_ok)
 
 
 def _write(path, content):
@@ -223,8 +253,12 @@ def test_setup_check():
         and set(payload["capabilities"]) >= {
             "subtitles", "xiaohongshu_note", "bilibili_links", "audio_transcribe_local",
             "srt_conversion", "frame_extraction", "notes_ingest", "notes_pdf",
+            "bilibili_note", "xiaohongshu_video", "xueqiu_note",
         }
         and payload["capabilities"].get("notes_ingest") is True
+        and payload["capabilities"].get("bilibili_note") is True
+        and payload["capabilities"].get("xiaohongshu_video") is True
+        and payload["capabilities"].get("xueqiu_note") is True
         and "audio_transcribe_api" not in payload["capabilities"]
         and "openai_api_key" not in payload
         and isinstance(payload.get("missing_required"), list)
@@ -238,8 +272,8 @@ def test_setup_check():
 
 def test_cli_help():
     scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py",
-               "xhs_note.py", "expand_links.py", "batch_prepare.py", "login_check.py",
-               "ingest_notes.py"]
+               "xhs_note.py", "bili_note.py", "xueqiu_note.py", "expand_links.py",
+               "batch_prepare.py", "login_check.py", "ingest_notes.py"]
     bad = []
     for name in scripts:
         proc = run([sys.executable, SCRIPTS / name, "--help"])
@@ -2007,7 +2041,7 @@ def test_xhs_note():
                 "图文笔记拒绝 audio/video；note 模式拒绝 B站；YouTube 等未支持链接被拒绝",
                 res_audio.get("success") is False and "图文笔记" in str(res_audio.get("error"))
                 and res_note_on_bili.get("success") is False
-                and "仅支持小红书" in str(res_note_on_bili.get("error"))
+                and "仅支持图文链接" in str(res_note_on_bili.get("error"))
                 and res_youtube.get("success") is False
                 and "不支持的链接" in str(res_youtube.get("error"))
                 and "仅支持 B站" in str(res_youtube.get("error")),
@@ -2041,6 +2075,517 @@ def test_xhs_note():
     finally:
         xhs_note._http_get = original_get
         xhs_note.probe_note = original_probe
+
+
+def test_bili_note():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import bili_note
+        import download
+    finally:
+        sys.path.pop(0)
+
+    opus_id = "1288262718747312150"
+    state = {
+        "detail": {
+            "id_str": opus_id, "type": 1,
+            "basic": {"article_type": 0, "rid_str": opus_id},
+            "modules": [
+                {"module_type": "MODULE_TYPE_TITLE", "module_title": {"text": "测试图文标题"}},
+                {"module_type": "MODULE_TYPE_AUTHOR", "module_author": {
+                    "name": "测试UP", "mid": 12345, "pub_ts": 1798785438,
+                    "pub_time": "2027年01月01日 14:37"}},
+                {"module_type": "MODULE_TYPE_TOPIC", "module_topic": {"name": "测试话题"}},
+                {"module_type": "MODULE_TYPE_TOP", "module_top": {"display": {"album": {
+                    "pics": [{"url": "http://i0.hdslb.com/cover.jpg", "width": 816, "height": 459}]}}}},
+                {"module_type": "MODULE_TYPE_CONTENT", "module_content": {"paragraphs": [
+                    {"para_type": 1, "text": {"nodes": [
+                        {"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "第一段正文。"}},
+                        {"type": "TEXT_NODE_TYPE_RICH", "rich": {"text": "[表情]"}}]}},
+                    {"para_type": 2, "pic": {"pics": [
+                        {"url": "http://i0.hdslb.com/new_dyn/pic1.jpg", "width": 1080, "height": 1440},
+                        {"url": "https://i0.hdslb.com/new_dyn/pic2.png", "width": 800, "height": 600}]}},
+                    {"para_type": 1, "text": {"nodes": [
+                        {"type": "TEXT_NODE_TYPE_WORD", "word": {"words": "第二段正文。"}}]}},
+                ]}},
+                {"module_type": "MODULE_TYPE_STAT", "module_stat": {
+                    "like": {"count": 12}, "comment": {"count": 3},
+                    "favorite": {"count": 4}, "forward": {"count": 5}}},
+                {"module_type": "MODULE_TYPE_COPYRIGHT", "module_copyright": {"right_text": ""}},
+            ],
+        }
+    }
+    opus_url = "https://www.bilibili.com/opus/" + opus_id
+    html = ("<html><script>window.__INITIAL_STATE__=" + json.dumps(state, ensure_ascii=False)
+            + "</script></html>")
+    api_data = {
+        "id": 54575345, "title": "接口专栏标题",
+        "author": {"name": "接口作者", "mid": 99},
+        "publish_time": 1798732740,
+        "stats": {"like": 1, "reply": 2, "share": 3, "favorite": 4, "coin": 5, "view": 6},
+        "image_urls": ["http://i0.hdslb.com/cover2.jpg"],
+        "opus": {"opus_id": 1288036399739568160, "title": "接口专栏标题", "content": {
+            "paragraphs": [
+                {"para_type": 1, "text": {"nodes": [{"word": {"words": "接口正文。"}}]}},
+                {"para_type": 2, "pic": {"pics": [{"url": "http://i0.hdslb.com/new_dyn/p.jpg",
+                                                  "width": 10, "height": 20}]}}]}},
+    }
+    calls = []
+
+    def fake_get(url, headers=None, timeout=30):
+        calls.append(url)
+        if "api.bilibili.com/x/article/view" in url:
+            return (json.dumps({"code": 0, "data": api_data}, ensure_ascii=False).encode("utf-8"),
+                    "application/json", url)
+        if "www.bilibili.com/read/cv" in url:
+            return b"<html><body>legacy shell without state</body></html>", "text/html; charset=utf-8", url + "/"
+        if "www.bilibili.com/opus/" in url:
+            return html.encode("utf-8"), "text/html; charset=utf-8", url
+        if "i0.hdslb.com/cover.jpg" in url:
+            return b"IMGCOVER", "image/jpeg", url
+        if "i0.hdslb.com/new_dyn/pic1.jpg" in url:
+            return b"IMG1", "image/jpeg", url
+        if "i0.hdslb.com/new_dyn/pic2.png" in url:
+            return b"IMG2", "image/png", url
+        if "i0.hdslb.com/cover2.jpg" in url:
+            return b"IMGCOVER2", "image/jpeg", url
+        if "i0.hdslb.com/new_dyn/p.jpg" in url:
+            return b"IMGP", "image/jpeg", url
+        raise AssertionError("unexpected url: " + url)
+
+    original_get = bili_note._http_get
+    bili_note._http_get = fake_get
+    try:
+        with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+            tmp = Path(tmp)
+            payload = bili_note.fetch_note(opus_url, tmp / "opus")
+            info_path = Path(payload.get("info_json") or "")
+            info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.is_file() else {}
+            images = [Path(p) for p in payload.get("image_files", [])]
+            ok_opus = (
+                payload.get("success") is True
+                and payload.get("note_id") == "opus" + opus_id
+                and payload.get("content_type") == "opus"
+                and payload.get("title") == "测试图文标题"
+                and payload.get("author") == "测试UP"
+                and payload.get("upload_date") == "20270101"
+                and payload.get("image_count") == 3
+                and len(images) == 3 and all(p.is_file() and p.stat().st_size > 0 for p in images)
+                and info.get("description") == "第一段正文。[表情]\n\n第二段正文。"
+                and info.get("platform") == "bilibili" and info.get("extractor") == "bili_note"
+                and info.get("webpage_url") == opus_url
+                and info.get("interact") == {"like": 12, "comment": 3, "favorite": 4, "share": 5}
+                and info.get("tags") == ["测试话题"]
+                and all(i["url"].startswith("https://") for i in info.get("images", []))
+            )
+            check(
+                "bili_note 离线端到端：图文动态 opus 解析（作者 / 标题 / 话题 / 正文节点 / 组图 / 互动）+ 图片下载 + info.json",
+                ok_opus,
+                "id={0} imgs={1} chars={2}".format(payload.get("note_id"), len(images), payload.get("char_count")),
+            )
+
+            # 专栏：页面壳无 state 时回退 x/article/view 接口
+            article_payload = bili_note.fetch_note(
+                "https://www.bilibili.com/read/cv54575345", tmp / "article")
+            api_info_path = Path(article_payload.get("info_json") or "")
+            api_info = json.loads(api_info_path.read_text(encoding="utf-8")) if api_info_path.is_file() else {}
+            api_images = [Path(p) for p in article_payload.get("image_files", [])]
+            ok_api = (
+                article_payload.get("success") is True
+                and article_payload.get("note_id") == "cv54575345"
+                and article_payload.get("content_type") == "article"
+                and article_payload.get("title") == "接口专栏标题"
+                and article_payload.get("author") == "接口作者"
+                and article_payload.get("upload_date") == "20261231"
+                and article_payload.get("image_count") == 2
+                and len(api_images) == 2
+                and api_info.get("description") == "接口正文。"
+                and api_info.get("webpage_url") == "https://www.bilibili.com/opus/1288036399739568160"
+                and any("x/article/view" in c for c in calls)
+                and any("已改用专栏接口" in w for w in article_payload.get("warnings", []))
+            )
+            check(
+                "bili_note 离线：专栏页面无 __INITIAL_STATE__ 时回退 x/article/view 接口（正文 / 图片 / 统计）",
+                ok_api,
+                "id={0} imgs={1}".format(article_payload.get("note_id"), len(api_images)),
+            )
+
+            # 专栏页带 state（article_type=4 + 版权 cv 号）→ 归到 cv 笔记
+            cv_state = json.loads(json.dumps(state))
+            cv_state["detail"]["basic"] = {"article_type": 4, "rid_str": "54575345"}
+            for mod in cv_state["detail"]["modules"]:
+                if mod.get("module_type") == "MODULE_TYPE_COPYRIGHT":
+                    mod["module_copyright"] = {"right_text": "cv54575345"}
+            cv_html = ("<html><script>window.__INITIAL_STATE__="
+                       + json.dumps(cv_state, ensure_ascii=False) + "</script></html>")
+
+            def fake_get_cv(url, headers=None, timeout=30):
+                if "www.bilibili.com/opus/" in url:
+                    return cv_html.encode("utf-8"), "text/html; charset=utf-8", url
+                return fake_get(url, headers, timeout)
+
+            bili_note._http_get = fake_get_cv
+            cv_payload = bili_note.fetch_note("https://www.bilibili.com/opus/1288036399739568160",
+                                              tmp / "cv_state", download_images=False)
+            check(
+                "bili_note 离线：opus 页面识别原专栏编号（basic.article_type=4 / 版权 cv 号 → cv 笔记 ID）",
+                cv_payload.get("success") is True and cv_payload.get("note_id") == "cv54575345"
+                and cv_payload.get("content_type") == "article",
+                str(cv_payload.get("note_id")),
+            )
+            bili_note._http_get = fake_get
+
+            # 风控 / 接口报错
+            risk_data = {"code": -352, "message": "风控校验失败"}
+            bili_note._http_get = lambda url, headers=None, timeout=30: (
+                json.dumps(risk_data).encode("utf-8"), "application/json", url)
+            risk_err = None
+            try:
+                bili_note._fetch_article_api("54575345", "", 10)
+            except bili_note.NoteFetchError as exc:
+                risk_err = exc
+            finally:
+                bili_note._http_get = fake_get
+            check(
+                "bili_note 离线：专栏接口 -352 给出风控说明与 cookies 指引",
+                risk_err is not None and "风控" in str(risk_err) and "--cookies" in (risk_err.hint or ""),
+                str(risk_err or "no-error")[:48],
+            )
+
+            # download 分发：默认 / note 走 bili_note；audio/video 明确报错；note 模式拒绝 B站视频
+            captured = {}
+
+            def fake_fetch(url, output_dir, **kw):
+                captured["url"] = url
+                return {"success": True, "platform": "bilibili", "mode": "note", "note_id": "opus1"}
+
+            original_fetch = bili_note.fetch_note
+            original_resolve = download.resolve_short_url
+            bili_note.fetch_note = fake_fetch
+            try:
+                r_note = download.download(opus_url, tmp / "d1", mode="subs")
+                r_audio = download.download(opus_url, tmp / "d2", mode="audio")
+                r_video_reject = download.download("https://www.bilibili.com/video/BV1xx411c7BF",
+                                                   tmp / "d3", mode="note")
+                download.resolve_short_url = lambda url, timeout=15: opus_url
+                r_b23 = download.download("https://b23.tv/abcdef", tmp / "d4", mode="subs")
+            finally:
+                bili_note.fetch_note = original_fetch
+                download.resolve_short_url = original_resolve
+            check(
+                "download 分发：B站图文默认模式走 bili_note、b23 短链解析为图文；audio/video 与视频 note 模式给出明确错误",
+                r_note.get("success") is True and captured.get("url") == opus_url
+                and r_b23.get("success") is True
+                and r_audio.get("success") is False and "B站图文没有音频/视频" in str(r_audio.get("error"))
+                and r_video_reject.get("success") is False and "仅支持图文链接" in str(r_video_reject.get("error")),
+                "note={0} audio_err={1}".format(r_note.get("success"), str(r_audio.get("error"))[:24]),
+            )
+    finally:
+        bili_note._http_get = original_get
+
+
+def test_xueqiu_note():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import xueqiu_note
+        import download
+    finally:
+        sys.path.pop(0)
+
+    status = {
+        "id": 423107570, "user_id": 7442138062, "title": "", "created_at": 1798796647000,
+        "is_column": False, "truncated": False,
+        "text": ('<p>第一段<br/>第二行</p><p>第二段 <a href="https://xueqiu.com/S/SH600519" '
+                 'target="_blank">$贵州茅台(SH600519)$</a>&nbsp;结束</p><ul><li>要点一</li></ul>'),
+        "description": "第一段<br/>第二行（截断）",
+        "pic": "https://xqimg.imedao.com/a.jpg!thumb.jpg,https://xqimg.imedao.com/b.png!thumb.jpg",
+        "pic_sizes": [{"width": 1200, "height": 800}, {"width": 640, "height": 480}],
+        "image_info_list": [{"filename": "a.jpg", "width": 1200, "height": 800},
+                            {"filename": "b.png", "width": 640, "height": 480}],
+        "tags": ["价值投资", {"name": "白酒"}], "topic_title": "测试话题",
+        "like_count": 9, "reply_count": 10, "retweet_count": 2, "fav_count": 3, "view_count": 100,
+        "user": {"screen_name": "赛蒙投资", "id": 7442138062},
+    }
+    html = ("<html><script>window.SNOWMAN_STATUS = "
+            + json.dumps(status, ensure_ascii=False) + ";</script></html>")
+    calls = []
+
+    def fake_get(url, headers=None, timeout=30):
+        calls.append(url)
+        if "xueqiu.com/7442138062/423107570" in url:
+            return (html.encode("utf-8"), "text/html; charset=utf-8",
+                    "https://www.xueqiu.com/7442138062/423107570")
+        if "xqimg.imedao.com/a.jpg" in url:
+            return b"IMGA", "image/jpeg", url
+        if "xqimg.imedao.com/b.png" in url:
+            return b"IMGB", "image/png", url
+        if "xueqiu.com/7442138062/423999" in url:
+            return b"<html><body>no status here</body></html>", "text/html; charset=utf-8", url
+        raise AssertionError("unexpected url: " + url)
+
+    original_get = xueqiu_note._http_get
+    xueqiu_note._http_get = fake_get
+    try:
+        with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+            tmp = Path(tmp)
+            url = "https://xueqiu.com/7442138062/423107570?from=timeline"
+            payload = xueqiu_note.fetch_note(url, tmp / "xq")
+            info_path = Path(payload.get("info_json") or "")
+            info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.is_file() else {}
+            img_files = [Path(p) for p in payload.get("image_files", [])]
+            text = info.get("description", "")
+            ok = (
+                payload.get("success") is True
+                and payload.get("note_id") == "xq423107570"
+                and payload.get("title") == "第一段"
+                and payload.get("author") == "赛蒙投资"
+                and payload.get("upload_date") == "20270101"
+                and payload.get("image_count") == 2
+                and len(img_files) == 2 and all(p.is_file() and p.stat().st_size > 0 for p in img_files)
+                and "第一段\n第二行" in text and "第二段 $贵州茅台(SH600519)$ 结束" in text
+                and "- 要点一" in text and "<br" not in text and "&nbsp;" not in text
+                and [i["url"] for i in info.get("images", [])] == [
+                    "https://xqimg.imedao.com/a.jpg", "https://xqimg.imedao.com/b.png"]
+                and [i["width"] for i in info.get("images", [])] == [1200, 640]
+                and info.get("tags") == ["价值投资", "白酒", "测试话题"]
+                and info.get("interact") == {"like": 9, "comment": 10, "share": 2, "favorite": 3, "view": 100}
+                and info.get("webpage_url") == "https://xueqiu.com/7442138062/423107570"
+                and info.get("original_url") == url
+                and info.get("platform") == "xueqiu" and info.get("extractor") == "xueqiu_note"
+                and info.get("note_type") == "image" and info.get("content_type") == "status"
+            )
+            check(
+                "xueqiu_note 离线端到端：SNOWMAN_STATUS 解析（HTML 正文转纯文本 / 图片去缩略后缀 / 标签 / 互动）+ 图片下载 + info.json",
+                ok,
+                "id={0} chars={1} imgs={2}".format(payload.get("note_id"), payload.get("char_count"), len(img_files)),
+            )
+
+            # 带标题的长文 + 无图 → note_type text
+            status2 = json.loads(json.dumps(status))
+            status2.update({"id": 423107571, "title": "年度总结 <b>标题</b>", "pic": "", "pic_sizes": [],
+                            "image_info_list": [], "is_column": True})
+            html2 = ("<html><script>window.SNOWMAN_STATUS = "
+                     + json.dumps(status2, ensure_ascii=False) + ";</script></html>")
+            xueqiu_note._http_get = lambda u, headers=None, timeout=30: (
+                (html2.encode("utf-8"), "text/html; charset=utf-8", u) if "423107571" in u
+                else fake_get(u, headers, timeout))
+            try:
+                p2 = xueqiu_note.fetch_note("https://xueqiu.com/7442138062/423107571", tmp / "xq2")
+            finally:
+                xueqiu_note._http_get = fake_get
+            ok2 = (p2.get("success") is True and p2.get("title") == "年度总结 标题"
+                   and p2.get("note_type") == "text" and p2.get("image_count") == 0
+                   and p2.get("content_type") == "article")
+            check("xueqiu_note 离线：带标题长文（无图）→ text 类型、标题去标签、长文 article", ok2,
+                  "{0}/{1}".format(p2.get("note_type"), p2.get("title")))
+
+            # 无 SNOWMAN_STATUS → 明确错误
+            bad = xueqiu_note.fetch_note("https://xueqiu.com/7442138062/423999", tmp / "bad")
+            check("xueqiu_note 离线：页面缺少 SNOWMAN_STATUS 时返回明确错误与提示",
+                  bad.get("success") is False and "未找到帖子内容" in str(bad.get("error"))
+                  and "cookies" in str(bad.get("hint")),
+                  str(bad.get("error"))[:40])
+
+            # download 分发
+            captured = {}
+
+            def fake_fetch(u, output_dir, **kw):
+                captured["url"] = u
+                return {"success": True, "platform": "xueqiu", "mode": "note", "note_id": "xq1"}
+
+            original_fetch = xueqiu_note.fetch_note
+            xueqiu_note.fetch_note = fake_fetch
+            try:
+                r_ok = download.download(url, tmp / "d1", mode="subs")
+                r_audio = download.download(url, tmp / "d2", mode="audio")
+                r_badlink = download.download("https://xueqiu.com/S/SH600519", tmp / "d3", mode="subs")
+            finally:
+                xueqiu_note.fetch_note = original_fetch
+            check("download 分发：雪球图文默认模式走 xueqiu_note；audio/video 与非帖子链接给出明确错误",
+                  r_ok.get("success") is True and captured.get("url") == url
+                  and r_audio.get("success") is False and "雪球图文没有音频/视频" in str(r_audio.get("error"))
+                  and r_badlink.get("success") is False and "不是雪球图文帖链接" in str(r_badlink.get("error")),
+                  "ok={0} bad={1}".format(r_ok.get("success"), str(r_badlink.get("error"))[:24]))
+    finally:
+        xueqiu_note._http_get = original_get
+
+
+def test_xhs_video():
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import xhs_note
+        import download
+    finally:
+        sys.path.pop(0)
+
+    note_id = "674051740000000007027a15"
+    state = {"note": {"noteDetailMap": {note_id: {"note": {
+        "noteId": note_id, "type": "video", "title": "测试视频笔记", "desc": "视频正文说明",
+        "user": {"userId": "u9", "nickname": "视频博主"},
+        "time": 1767000000000, "ipLocation": "北京",
+        "imageList": [{"urlDefault": "https://img.example.test/cover.jpg", "width": 1080, "height": 1920}],
+        "tagList": [{"name": "教程"}],
+        "video": {
+            "capa": {"duration": 95},
+            "consumer": {"originVideoKey": "pre_post/origin.mp4"},
+            "media": {"stream": {
+                "h264": [
+                    {"masterUrl": "https://sns-video-bd.xhscdn.com/720.mp4",
+                     "backupUrls": ["https://sns-video-bd.xhscdn.com/720b.mp4"],
+                     "width": 720, "height": 1280, "fps": 30, "videoBitrate": 1200,
+                     "audioBitrate": 128, "size": 3000000, "duration": 95000,
+                     "videoCodec": "h264", "audioCodec": "mp4a", "qualityType": "HD"},
+                    {"masterUrl": "https://sns-video-bd.xhscdn.com/1080.mp4",
+                     "width": 1080, "height": 1920, "fps": 30, "videoBitrate": 2500,
+                     "audioBitrate": 128, "size": 6000000, "duration": 95000,
+                     "videoCodec": "h264", "audioCodec": "mp4a", "qualityType": "FHD"},
+                ],
+                "h265": [
+                    {"masterUrl": "https://sns-video-bd.xhscdn.com/1080h265.mp4",
+                     "width": 1080, "height": 1920, "fps": 30, "videoBitrate": 2000,
+                     "size": 5000000, "duration": 95000, "videoCodec": "h265", "qualityType": "FHD"},
+                ],
+            }},
+        },
+    }}}}}
+    url = "https://www.xiaohongshu.com/explore/" + note_id
+    html = ("<html><script>window.__INITIAL_STATE__=" + json.dumps(state, ensure_ascii=False)
+            + "</script></html>")
+    parsed = xhs_note.parse_note_html(html, url)
+    formats = parsed.get("video_formats") or []
+    ok_parse = (
+        parsed.get("has_video") is True and parsed.get("note_type") == "video"
+        and parsed.get("duration") == 95.0 and len(formats) == 3
+        and parsed.get("video_origin_url") == "https://sns-video-bd.xhscdn.com/pre_post/origin.mp4"
+        and formats[0].get("urls") == ["https://sns-video-bd.xhscdn.com/720.mp4",
+                                       "https://sns-video-bd.xhscdn.com/720b.mp4"]
+        and formats[0].get("codec") == "h264"
+    )
+
+    def fake_get(url_arg, headers=None, timeout=30):
+        if "xiaohongshu.com/explore/" in url_arg:
+            return html.encode("utf-8"), "text/html; charset=utf-8", url_arg
+        if "img.example.test/cover.jpg" in url_arg:
+            return b"COVER", "image/jpeg", url_arg
+        raise AssertionError("unexpected url: " + url_arg)
+
+    stream_calls = []
+
+    def fake_stream(urls, destination, cookie_header="", timeout=180):
+        stream_calls.append(list(urls))
+        Path(destination).write_bytes(b"FAKEMP4DATA")
+        return {"url": urls[0], "bytes": len(b"FAKEMP4DATA")}
+
+    audio_calls = []
+
+    def fake_extract(source, destination, timeout=600):
+        audio_calls.append(str(source))
+        Path(destination).write_bytes(b"FAKEM4A")
+        return Path(destination)
+
+    original_get = xhs_note._http_get
+    original_stream = xhs_note._download_stream
+    original_extract = xhs_note._extract_audio
+    xhs_note._http_get = fake_get
+    xhs_note._download_stream = fake_stream
+    xhs_note._extract_audio = fake_extract
+    try:
+        with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+            tmp = Path(tmp)
+            payload = xhs_note.fetch_note(url, tmp / "note")
+            info_path = tmp / "note" / (note_id + ".info.json")
+            info = json.loads(info_path.read_text(encoding="utf-8")) if info_path.is_file() else {}
+            check(
+                "xhs_note 视频笔记离线：fetch_note 标记 has_video / note_type=video / duration 并保存封面与 info.json",
+                payload.get("success") is True and payload.get("has_video") is True
+                and payload.get("note_type") == "video" and payload.get("duration") == 95.0
+                and payload.get("image_count") == 1
+                and info.get("has_video") is True and info.get("duration") == 95.0
+                and info.get("note_type") == "video",
+                "dur={0} type={1}".format(payload.get("duration"), payload.get("note_type")),
+            )
+            check("xhs_note 解析视频流：masterUrl / backupUrls / 短边分辨率 / 时长 / originVideoKey",
+                  ok_parse, "formats={0} dur={1}".format(len(formats), parsed.get("duration")))
+
+            # video 模式：默认 720（按短边 720<=720，不选 1080x1920）
+            stream_calls.clear()
+            p_video = xhs_note.fetch_media(url, tmp / "video", mode="video", max_height=720, note=parsed)
+            video_files = [Path(p) for p in p_video.get("video_files", [])]
+            ok_video = (
+                p_video.get("success") is True and len(video_files) == 1
+                and video_files[0].suffix == ".mp4" and video_files[0].read_bytes() == b"FAKEMP4DATA"
+                and stream_calls and stream_calls[0][0] == "https://sns-video-bd.xhscdn.com/720.mp4"
+                and p_video.get("format", {}).get("height") == 1280
+                and p_video.get("duration") == 95.0
+            )
+            check("xhs_note 视频下载：video 模式按短边选 720p 流（不选 1080p），写出 mp4", ok_video,
+                  "fmt={0}".format(p_video.get("format")))
+
+            # audio 模式：下载最小流 → ffmpeg 抽 m4a，临时文件删除
+            stream_calls.clear()
+            audio_calls.clear()
+            p_audio = xhs_note.fetch_media(url, tmp / "audio", mode="audio", max_height=720, note=parsed)
+            audio_files = [Path(p) for p in p_audio.get("audio_files", [])]
+            ok_audio = (
+                p_audio.get("success") is True and len(audio_files) == 1
+                and audio_files[0].suffix == ".m4a" and audio_files[0].read_bytes() == b"FAKEM4A"
+                and audio_calls and not list((tmp / "audio").glob(".tmp_*"))
+                and stream_calls and stream_calls[0][0] == "https://sns-video-bd.xhscdn.com/720.mp4"
+            )
+            check("xhs_note 视频下载：audio 模式下载流 + ffmpeg 抽 m4a，清理临时文件", ok_audio,
+                  "audio_files={0}".format([p.name for p in audio_files]))
+
+            # audio 模式：ffmpeg 不可用 / 抽音频失败 → 保留媒体流为 .m4a 并给出警告
+            def failing_extract(source, destination, timeout=600):
+                raise RuntimeError("未找到 ffmpeg")
+
+            xhs_note._extract_audio = failing_extract
+            p_audio2 = xhs_note.fetch_media(url, tmp / "audio2", mode="audio", note=parsed)
+            audio_files2 = [Path(p) for p in p_audio2.get("audio_files", [])]
+            check("xhs_note 视频下载：无 ffmpeg 时降级保存完整媒体流为 .m4a 并给出 warning",
+                  p_audio2.get("success") is True and len(audio_files2) == 1
+                  and audio_files2[0].suffix == ".m4a" and audio_files2[0].read_bytes() == b"FAKEMP4DATA"
+                  and any("ffmpeg" in str(w) for w in p_audio2.get("warnings", [])),
+                  str(p_audio2.get("warnings"))[:60])
+            xhs_note._extract_audio = fake_extract
+
+            # 图文笔记请求 audio/video → 明确报错
+            p_img = xhs_note.fetch_media(url, tmp / "img", mode="audio",
+                                         note={"has_video": False, "note_type": "image"})
+            check("xhs_note：图文笔记请求 audio/video 返回明确错误",
+                  p_img.get("success") is False and "图文笔记没有音频/视频" in str(p_img.get("error")),
+                  str(p_img.get("error"))[:40])
+
+            # download 分发：视频笔记 audio/video 走 fetch_media（不再交给 yt-dlp）
+            dispatched = []
+            original_probe = xhs_note.probe_note
+            original_fetch_media = xhs_note.fetch_media
+            xhs_note.probe_note = lambda u, **kw: parsed
+
+            def fake_fetch_media(u, output_dir, **kw):
+                dispatched.append(kw)
+                return {"success": True, "platform": "xiaohongshu", "mode": kw.get("mode"),
+                        "video_files": ["x.mp4"]}
+
+            xhs_note.fetch_media = fake_fetch_media
+            try:
+                r_video = download.download(url, tmp / "dl_video", mode="video",
+                                            max_height=480, cookie="a1=1")
+                r_audio = download.download(url, tmp / "dl_audio", mode="audio", max_height=720)
+            finally:
+                xhs_note.probe_note = original_probe
+                xhs_note.fetch_media = original_fetch_media
+            check("download 分发：小红书视频笔记 --video/--audio 走 xhs_note.fetch_media（透传 max-height / cookie）",
+                  r_video.get("success") is True and r_audio.get("success") is True
+                  and len(dispatched) == 2
+                  and dispatched[0].get("mode") == "video" and dispatched[0].get("max_height") == 480
+                  and dispatched[0].get("cookie") == "a1=1"
+                  and dispatched[1].get("mode") == "audio" and dispatched[1].get("max_height") == 720,
+                  str([(d.get("mode"), d.get("max_height")) for d in dispatched]))
+    finally:
+        xhs_note._http_get = original_get
+        xhs_note._download_stream = original_stream
+        xhs_note._extract_audio = original_extract
 
 
 def test_extract_frames():
@@ -2093,7 +2638,8 @@ def main():
     for test in (test_structure, test_scripts_compile, test_utils, test_extract_subtitles,
                  test_setup_check, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
-                 test_xhs_note, test_download_commands_and_cookies, test_expand_links,
+                 test_xhs_note, test_xhs_video, test_bili_note, test_xueqiu_note,
+                 test_download_commands_and_cookies, test_expand_links,
                  test_batch_prepare, test_login_check, test_ingest_notes,
                  test_transcribe_batch_and_thread_cap, test_transcribe_many_offline,
                  test_note_path, test_extract_frames):

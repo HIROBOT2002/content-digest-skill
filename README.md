@@ -1,19 +1,20 @@
-# content-digest：把 B站视频与小红书图文整理成知识笔记
+# content-digest：把 B站、小红书与雪球内容整理成知识笔记
 
 简体中文 | [English](README_EN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/format-Agent%20Skills-blue.svg)](https://agentskills.io/specification)
 
-把 B站视频与小红书图文整理成**精炼、好查、可反复阅读**的 Markdown 知识笔记：字幕（不足时本地转写）→ 关键帧 / 图片 → 存为 `<UP 主或作者>/<yyyymmdd>-<标题简述>.md`。
+把 B站视频 / 图文、小红书图文 / 视频与雪球图文整理成**精炼、好查、可反复阅读**的 Markdown 知识笔记：字幕（不足时本地转写）→ 关键帧 / 图片 → 存为 `<UP 主或作者>/<yyyymmdd>-<标题简述>.md`。
 
 `content-digest` 作为独立可移植技能维护：不绑定特定 agent 或私有配置，不内置路径占位符、虚拟环境或镜像地址，核心流程仅需通用 Python 工具链（`yt-dlp`、`ffmpeg` 等按需安装）。放入目标 agent 的技能目录即可使用。
 
 ## 能力
 
 **输入**
-- **B站**：单视频；UP 主投稿 / 合集 / 系列 / 总览等聚合链接先展开为视频列表（可按发布时间排序、按数量截取），再并发抓取。
-- **小红书**：图文笔记抓正文、作者、发布日期、标签与全部图片（按原顺序）；视频笔记先抓正文与封面，需要时再取视频 / 音频。
+- **B站**：视频、专栏 / 图文动态（`read/cv…`、`opus/…`）；UP 主投稿 / 合集 / 系列 / 总览等聚合链接先展开为视频列表（可按发布时间排序、按数量截取），再并发抓取。
+- **小红书**：图文笔记抓正文、作者、发布日期、标签与全部图片（按原顺序）；视频笔记抓正文与封面，并可直接下载视频 / 音频（音频转写、抽帧）。
+- **雪球**：图文帖抓标题、正文（HTML 转纯文本）、作者、发布日期与全部图片（按原顺序）。
 - **本地笔记（N:1 聚合）**：一份或一批 markdown / txt / html / docx / pdf 文件（旧版 .doc 需先转换），用 `scripts/ingest_notes.py` 抽取后合并为一篇知识笔记，少做知识压缩。
 - 其他平台不支持。
 
@@ -94,7 +95,7 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 ## 依赖
 
 - 必需：Python 3.9+
-- 按需：`yt-dlp`（B站视频与小红书视频笔记，纯图文不需要）、`ffmpeg` / `ffprobe`（推荐，用于抽音频、抽帧、字幕转 srt）
+- 按需：`yt-dlp`（仅 B站视频；图文与小红书视频不需要）、`ffmpeg` / `ffprobe`（推荐，用于抽音频、抽帧、小红书视频抽音频、字幕转 srt）
 - 可选：`faster-whisper`（本地转写，推荐）或 `openai-whisper`（需系统 ffmpeg）
 - 可选：`playwright`（仅 `login_check.py --login` 自动导出浏览器登录态用；`pip install playwright`，驱动系统已装 Edge / Chrome，无需 `playwright install`）
 - 按需（仅笔记聚合的 PDF）：`pdftotext`（poppler）或 Python 包 `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer` 任一；扫描版 PDF 无文本层需 OCR / 视觉识别
@@ -120,7 +121,7 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 |---|---|---|
 | `CONTENT_DIGEST_PYTHON` | 可选 | 默认解释器没装 `faster-whisper` 时，指向装有它的 venv python；`run_local.py` 与 `setup_check.py` 都会读取 |
 | `CONTENT_DIGEST_FFMPEG_DIR` | 可选 | `ffmpeg` / `ffprobe` 不在 `PATH` 时指定其所在目录 |
-| `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 访问 B站 / 小红书受限时由运行环境提供，`yt-dlp` 与脚本均读取 |
+| `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 访问 B站 / 小红书 / 雪球受限时由运行环境提供，`yt-dlp` 与脚本均读取 |
 | `HF_ENDPOINT` / `HF_HOME` | 可选 | 模型镜像与缓存目录，由使用方设置（不内置镜像）；已缓存时自动离线加载 |
 | `WHISPER_DISABLE_VAD=1` | 可选 | 强制关闭 VAD（默认开启；VAD 滤掉全部语音或 onnxruntime 不可用时自动关闭重试） |
 
@@ -128,7 +129,7 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 
 | 约定 | 要求 | 说明 |
 |---|---|---|
-| Cookies（B站 / 小红书） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 也支持 `--cookie "SESSDATA=..."`；`login_check.py` 支持 `--login` 扫码导出或导入扩展 cookies.txt / JSON，并校验登录态、实测投稿列表接口）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
+| Cookies（B站 / 小红书 / 雪球） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 与 B站图文也支持 `--cookie "SESSDATA=..."`；`login_check.py` 支持 `--login` 扫码导出或导入扩展 cookies.txt / JSON，并校验登录态、实测投稿列表接口）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`；雪球：`--cookie "xq_a_token=..."` 或 `--cookies <cookies.txt>`（公开帖通常不需要）。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
 | 工具映射 | 目标 agent 适配 | 「查看关键帧 / 读图 / 展示文件」由目标 agent 的文件读取、多模态读图与输出能力完成；读不了图时明确说明 |
 | 工作区写权限 | 目标环境允许 | 临时文件写 `.content-digest/<内容ID>/`，笔记写 `./<UP 主或作者>/<yyyymmdd>-<标题简述>.md`（均相对当前工作目录） |
 
@@ -141,7 +142,9 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 ```
 帮我归纳这个 B站教程的方法 https://www.bilibili.com/video/BVxxxxx
 把这个 UP 主合集里的视频都整理成笔记 https://space.bilibili.com/xxxx/lists/xxxx?type=season
-把这篇小红书整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx
+把这篇 B站专栏整理成笔记 https://www.bilibili.com/read/cvxxxx
+把这条小红书视频整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx
+把这篇雪球帖子整理成笔记 https://xueqiu.com/xxxx/xxxx
 这个视频讲了什么？[URL]
 ```
 
@@ -186,20 +189,26 @@ python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-d
   --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
 ```
 
-### C. 小红书图文
+### C. 图文笔记与小红书视频
 
 ```bash
-# 同一命令（默认抓正文 + 全部图片）
-python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" \
-  --output ".content-digest/xxxxxxxx"
-# → <id>.info.json + images/01.jpg、02.jpg…
+# 图文（B站专栏 / 图文动态、小红书图文、雪球帖子）：默认模式抓正文 + 全部图片
+python scripts/download.py --url "https://www.bilibili.com/read/cv12345678" --output ".content-digest/cv12345678"
+python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" --output ".content-digest/xxxxxxxx"
+python scripts/download.py --url "https://xueqiu.com/1234567890/234567890" --output ".content-digest/xq234567890"
+
+# 小红书视频笔记：先抓正文 + 封面，再下音频（转写）或视频（抽帧）
+python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" --output "$WORK"
+python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" --output "$WORK" --audio
+python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" --output "$WORK/video" --video
+# → <id>.info.json + images/01.jpg…（图文 / 封面）；$WORK/<id>.m4a；$WORK/video/<id>.mp4
 ```
 
 ### D. 笔记保存路径
 
 ```bash
 # 算笔记保存路径（<作者>/<yyyymmdd>-<标题>.md，并检查同名冲突）
-# --info-json 用 A1 输出里的 info_json 路径（B站为 <id>_p1.info.json，小红书为 <id>.info.json）
+# --info-json 用 A1 输出里的 info_json 路径（B站视频为 <id>_p1.info.json；B站图文 / 小红书 / 雪球为 <id>.info.json）
 python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
@@ -220,12 +229,14 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 ├── config.example.env           # 可选环境变量模板（全部可留空）
 ├── references/
 │   ├── note_template.md         # 唯一写作规范：模板 / 分类 / 字数上限 / 验收要求
-│   ├── platform_notes.md        # 平台差异（B站 / 小红书）与排障
+│   ├── platform_notes.md        # 平台差异（B站 / 小红书 / 雪球）与排障
 │   └── prompt_templates.md      # 差异写法：方法归纳 / 问答模式 / 长素材处理
 ├── scripts/
 │   ├── setup_check.py           # 依赖与能力检查
-│   ├── download.py              # 字幕 / 音频 / 视频（yt-dlp）+ 小红书分支
-│   ├── xhs_note.py              # 小红书图文抓取：正文、元信息、图片（纯标准库）
+│   ├── download.py              # 字幕 / 音频 / 视频（B站视频用 yt-dlp）+ 图文分发（B站图文 / 小红书 / 雪球）
+│   ├── xhs_note.py              # 小红书笔记：图文正文 + 图片 / 视频元信息 + 音视频直连下载（纯标准库）
+│   ├── bili_note.py             # B站图文抓取：专栏 / 图文动态正文、元信息、图片（纯标准库）
+│   ├── xueqiu_note.py           # 雪球图文抓取：帖子正文、元信息、图片（纯标准库）
 │   ├── expand_links.py          # B站 UP 主 / 合集 / 系列链接 → 视频链接列表（纯标准库）
 │   ├── batch_prepare.py         # 批量并发准备：抓字幕 / 提取文本 / 下载音频 → transcribe_jobs
 │   ├── login_check.py           # B站 cookies 导入 / 登录态校验 / 投稿列表接口实测
@@ -247,7 +258,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 - **命名统一**：`SKILL.md` 的 `name: content-digest`、`CONTENT_DIGEST_*` 环境变量、默认目录 `.content-digest/` 与安装目录同名（仓库名 `content-digest-skill`）
 - **只使用相对路径**：脚本与文档按技能目录相对引用（`scripts/...`、`references/...`），无 agent 特定占位符
 - **本地转写启动**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON` → 当前解释器 → `PATH` 上的 `python3` / `python`
-- **依赖最小**：小红书抓取与 B站链接展开只用标准库（`urllib` 解析 `__INITIAL_STATE__`、调接口、下图片）；抽帧 MAE 为纯 Python，不用 numpy
+- **依赖最小**：B站图文、小红书、雪球抓取与 B站链接展开只用标准库（`urllib` 解析 `__INITIAL_STATE__` / `SNOWMAN_STATUS`、调接口、下图片）；抽帧 MAE 为纯 Python，不用 numpy
 - **环境自决**：`ffmpeg` 位置、模型镜像与代理只由标准环境变量决定（`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`）
 
 ## 许可

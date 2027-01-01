@@ -6,9 +6,13 @@ import os
 import re
 import shutil
 import sys
+import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
+DESKTOP_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+              "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 SUBTITLE_PATTERNS = ("*.srt", "*.vtt", "*.ass", "*.json")
 AUDIO_PATTERNS = ("*.m4a", "*.mp3", "*.wav", "*.webm", "*.opus", "*.ogg", "*.flac")
 VIDEO_PATTERNS = ("*.mp4", "*.mkv", "*.webm", "*.flv", "*.mov", "*.ts", "*.avi")
@@ -37,13 +41,84 @@ ensure_ffmpeg_on_path()
 
 
 def detect_video_platform(url: str) -> str:
-    """检测平台：bilibili / xiaohongshu / unknown。"""
+    """检测平台：bilibili / xiaohongshu / xueqiu / unknown。"""
     url = (url or "").lower()
     if "bilibili.com" in url or "b23.tv" in url:
         return "bilibili"
     if "xiaohongshu.com" in url or "xhslink.com" in url:
         return "xiaohongshu"
+    if "xueqiu.com" in url:
+        return "xueqiu"
     return "unknown"
+
+
+def parse_bilibili_note(url: str):
+    """识别 B站图文链接（专栏文章 / 图文动态 opus / t.bilibili 动态）。
+
+    返回 dict：{"kind": "article"|"opus", "id": "cv<数字>|opus 数字", "url": "规范页面链接"}；
+    不是 B站图文链接时返回 None（视频 / 聚合链接等继续走原有流程）。
+    支持形态：
+      https://www.bilibili.com/read/cv<数字>
+      https://www.bilibili.com/read/mobile?id=<数字>
+      https://www.bilibili.com/opus/<数字>（m.bilibili.com 同）
+      https://t.bilibili.com/<数字>（旧版动态链接，等价于 opus/<数字>）
+    """
+    if detect_video_platform(url) != "bilibili":
+        return None
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if not (host == "bilibili.com" or host.endswith(".bilibili.com")):
+        return None
+    segments = [s for s in parsed.path.split("/") if s]
+    query = urllib.parse.parse_qs(parsed.query)
+
+    if host == "t.bilibili.com" and len(segments) == 1 and segments[0].isdigit():
+        return {"kind": "opus", "id": segments[0],
+                "url": "https://www.bilibili.com/opus/" + segments[0]}
+
+    if len(segments) >= 2 and segments[0] == "opus" and segments[1].isdigit():
+        return {"kind": "opus", "id": segments[1],
+                "url": "https://www.bilibili.com/opus/" + segments[1]}
+
+    if len(segments) >= 2 and segments[0] == "read":
+        if segments[1].startswith("cv") and segments[1][2:].isdigit():
+            number = segments[1][2:]
+            return {"kind": "article", "id": "cv" + number,
+                    "url": "https://www.bilibili.com/read/cv" + number}
+        if segments[1] == "mobile":
+            number = (query.get("id") or [""])[0]
+            if number.isdigit():
+                return {"kind": "article", "id": "cv" + number,
+                        "url": "https://www.bilibili.com/read/cv" + number}
+    return None
+
+
+def parse_xueqiu_note(url: str):
+    """识别雪球图文帖链接：xueqiu.com/<用户ID>/<帖子ID>（query 忽略）。
+
+    返回 {"uid", "id", "url"}；其他雪球链接（主页、个股页、行情页等）返回 None。
+    """
+    if detect_video_platform(url) != "xueqiu":
+        return None
+    parsed = urllib.parse.urlparse(url)
+    host = (parsed.hostname or "").lower()
+    if not (host == "xueqiu.com" or host.endswith(".xueqiu.com")):
+        return None
+    segments = [s for s in parsed.path.split("/") if s]
+    if len(segments) == 2 and segments[0].isdigit() and segments[1].isdigit():
+        return {"uid": segments[0], "id": segments[1],
+                "url": "https://xueqiu.com/{0}/{1}".format(segments[0], segments[1])}
+    return None
+
+
+def resolve_short_url(url: str, timeout: float = 15) -> str:
+    """跟随短链跳转，返回最终 URL；失败时原样返回（不抛异常）。"""
+    request = urllib.request.Request(url, headers={"User-Agent": DESKTOP_UA})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.geturl() or url
+    except (urllib.error.URLError, OSError, ValueError):
+        return url
 
 
 def parse_bilibili_container(url: str):
@@ -103,7 +178,7 @@ def parse_bilibili_container(url: str):
 
 
 def extract_video_id(url: str) -> str:
-    """从 URL 提取内容 ID（B站视频 ID / 小红书笔记 ID），失败时返回 'video'。"""
+    """从 URL 提取内容 ID（B站视频 / 图文 / 小红书笔记 / 雪球帖子），失败时返回 'video'。"""
     platform = detect_video_platform(url)
 
     if platform == "bilibili":
@@ -113,6 +188,9 @@ def extract_video_id(url: str) -> str:
         match = re.search(r"/video/av(\d+)", url)
         if match:
             return "av" + match.group(1)
+        note = parse_bilibili_note(url)
+        if note:
+            return note["id"] if note["kind"] == "article" else "opus" + note["id"]
         match = re.search(r"b23\.tv/([a-zA-Z0-9]+)", url)
         if match and not match.group(1).startswith("BV"):
             # b23.tv 短码不是 BV 号，加前缀区分，保证不同短链不撞目录
@@ -133,6 +211,11 @@ def extract_video_id(url: str) -> str:
         match = re.search(r"/(?:explore|discovery/item)/([0-9a-zA-Z]+)", url)
         if match:
             return match.group(1)
+
+    elif platform == "xueqiu":
+        note = parse_xueqiu_note(url)
+        if note:
+            return "xq" + note["id"]
 
     return "video"
 

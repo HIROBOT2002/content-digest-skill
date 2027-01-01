@@ -1,25 +1,29 @@
 ---
 name: content-digest
-description: 把 B站视频、B站 UP 主投稿 / 合集 / 系列链接、小红书图文笔记整理成值得反复阅读、精炼好查的知识库笔记：优先抓官方 / 自动字幕，字幕缺失或覆盖不足时用本地 Whisper 转写音频（不使用在线 API），画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析，小红书图文则逐张读图并提取正文；UP 主空间、合集、系列链接会先自动展开为全部视频链接再逐个走同一流程；结果按 UP 主 / 作者建文件夹、以「发布日期-标题」命名，按统一写作规范（参考 references/note_template.md）写成 Markdown 笔记：普通笔记按体量总字数上限写「原标题 → 摘要 → 按主题展开 → 来源 / 限制」，面试题库、考点清单等以可独立检索的题目 / 知识点为主体的内容按 K 类整理为知识清单、保留全部原文单元并做覆盖核对；关系清晰处可按规范配轻量 Mermaid 插图；也支持把一份或一批本地笔记文件（markdown / txt / html / docx / pdf 等）聚合成一篇知识笔记（N:1，少做知识压缩）。当用户给出 B站视频或小红书链接、B站 UP 主 / 合集 / 系列链接，要求总结、归纳方法、回答「这个视频讲了什么 / 里面提到哪些步骤」时使用。
+description: 把 B站（视频、专栏 / 图文动态、UP 主投稿 / 合集 / 系列链接）、小红书（图文、视频）与雪球图文整理成值得反复阅读、精炼好查的知识库笔记：B站视频优先抓官方 / 自动字幕，字幕缺失或覆盖不足时用本地 Whisper 转写音频（不使用在线 API），画面承载关键信息（课件、演示、代码、图表、操作步骤）时抽取带时间戳的关键帧做视觉分析，图文与视频笔记的图片 / 关键帧则逐张读取并提取正文；UP 主空间、合集、系列链接会先自动展开为全部视频链接再逐个走同一流程；结果按作者建文件夹、以「发布日期-标题」命名，按统一写作规范（参考 references/note_template.md）写成 Markdown 笔记：普通笔记按体量总字数上限写「原标题 → 摘要 → 按主题展开 → 来源 / 限制」，面试题库、考点清单等以可独立检索的题目 / 知识点为主体的内容按 K 类整理为知识清单、保留全部原文单元并做覆盖核对；关系清晰处可按规范配轻量 Mermaid 插图；也支持把一份或一批本地笔记文件（markdown / txt / html / docx / pdf 等）聚合成一篇知识笔记（N:1，少做知识压缩）。当用户给出 B站视频 / 图文、小红书或雪球链接、B站 UP 主 / 合集 / 系列链接，要求总结、归纳方法、回答「这个视频 / 这篇图文讲了什么、里面提到哪些步骤」时使用。
 ---
 
 # 内容消化为知识笔记
 
-把 B站视频 / 小红书图文整理成可反复阅读、精炼好查的 Markdown 知识笔记：字幕（不足时本地转写）→ 关键帧 / 图片 → 按 `references/note_template.md` 写作。
+把 B站视频 / 图文、小红书图文 / 视频与雪球图文整理成可反复阅读、精炼好查的 Markdown 知识笔记：字幕（不足时本地转写）→ 关键帧 / 图片 → 按 `references/note_template.md` 写作。
 
 ## 支持平台
 
 | 平台 | 链接形态 | 抓取方式 | 素材 |
 |---|---|---|---|
-| 哔哩哔哩（B站） | `bilibili.com`、`b23.tv` | yt-dlp | 字幕、音频转写、关键帧 |
+| 哔哩哔哩（B站）视频 | `bilibili.com/video/…`、`b23.tv` | yt-dlp | 字幕、音频转写、关键帧 |
+| 哔哩哔哩（B站）图文 | 专栏 `bilibili.com/read/cv<id>`、`/read/mobile?id=<id>`、图文动态 `bilibili.com/opus/<id>`（`m.bilibili.com` 同）、`t.bilibili.com/<id>`、`b23.tv` 短链（自动跟随跳转识别） | 内置 `scripts/bili_note.py`（纯标准库；专栏页面无数据时回退 `x/article/view` 接口） | 标题、正文、全部图片（页面封面 + 正文配图） |
 | 哔哩哔哩（B站）聚合链接 | UP 主 `space.bilibili.com/<mid>`（`/video`）、合集 `…/lists/<id>?type=season`、系列 `…/lists/<id>?type=series`、旧版 `/channel/collectiondetail?sid=`、`/channel/seriesdetail?sid=`、总览 `…/lists` | 内置 `scripts/expand_links.py`（纯标准库）展开 + `scripts/batch_prepare.py` 并发准备 | 先展开为视频列表，再并发抓取全部视频的字幕 / 音频，最后逐个写笔记 |
-| 小红书（图文） | `xiaohongshu.com/explore/<id>`、`/discovery/item/<id>`、`xhslink.com` 短链 | 内置 `scripts/xhs_note.py` | 标题、正文、全部图片 |
+| 小红书（图文 / 视频） | `xiaohongshu.com/explore/<id>`、`/discovery/item/<id>`、`xhslink.com` 短链 | 内置 `scripts/xhs_note.py`（图文：正文 + 全部图片；视频：元信息 + 视频流直连下载） | 图文：标题、正文、全部图片；视频：正文、封面、视频 / 音频（本地转写 + 关键帧） |
+| 雪球（图文） | `xueqiu.com/<用户ID>/<帖子ID>`（`www.xueqiu.com` 同） | 内置 `scripts/xueqiu_note.py`（纯标准库） | 标题、正文（HTML 转纯文本）、全部图片 |
 | 本地笔记聚合（N:1） | `.md` / `.markdown` / `.txt` / `.html` / `.docx` / `.doc` / `.pdf` 文件，或包含它们的目录 | 内置 `scripts/ingest_notes.py`（md / txt / html / docx 纯标准库；pdf 需 `pdftotext` 或 Python PDF 库；`.doc` 需 antiword） | 全部来源合并为一篇知识笔记（少做知识压缩） |
 
-- 在线链接仅支持 B站视频与小红书笔记；本地笔记文件走下方「已有笔记聚合（N:1）」。其他平台的链接 `download.py` 会直接返回「不支持的链接」，不要尝试绕过，如实告诉用户当前只支持这两个平台。
+- 在线链接仅支持 B站（视频 / 图文 / 聚合链接）、小红书（图文 / 视频）与雪球（图文）；本地笔记文件走下方「已有笔记聚合（N:1）」。其他平台的链接 `download.py` 会直接返回「不支持的链接」，不要尝试绕过，如实告诉用户当前支持的范围。
 - B站聚合链接（UP 主空间 / 合集 / 系列 / 总览）先用 `expand_links.py` 展开为视频链接（见步骤 2），再用 `batch_prepare.py` 按视频并发抓字幕 / 音频；`download.py` 不直接接受聚合链接，会报错并提示先展开。
-- 小红书默认按**图文笔记**抓取（正文 + 图片，见步骤 2）：图片就是全部素材，没有字幕和音频，**跳过步骤 3、4、5**，直接逐张读图并写笔记。
-- 小红书**视频笔记**（输出里 `has_video: true`）先按图文抓正文与封面，需要视频 / 音频时再对同一链接加 `--video` / `--audio` 走 yt-dlp（无字幕，要转写走步骤 4）。
+- **B站图文**（专栏 / 图文动态）按图文笔记处理：默认模式抓正文与全部图片，不走步骤 3–5，直接读正文 + 逐张读图写笔记；专栏页偶发的旧版空壳会自动回退专栏接口（风控时带 `--cookies` / `--cookie`）。
+- **小红书图文笔记**默认抓正文 + 全部图片（`has_video: false`）：图片就是全部素材，没有字幕和音频，**跳过步骤 3、4、5**，直接逐张读图并写笔记。
+- **小红书视频笔记**（输出 `has_video: true`、`duration` 为秒数）先按默认模式抓正文与封面，再走视频流程：`--audio` 下载音频（直连笔记数据里的视频流）→ 步骤 4 本地转写；需要画面时 `--video` 下载视频 → 步骤 5 抽帧；无平台字幕，文字内容靠本地转写。
+- **雪球图文**（`xueqiu.com/<用户ID>/<帖子ID>`）按图文笔记处理：解析帖子页里的完整状态 JSON，HTML 正文转纯文本并下载全部图片，不走步骤 3–5，直接读正文 + 逐张读图写笔记。
 - 本地笔记聚合（N:1）不走抓取 / 转写 / 抽帧：见下方「已有笔记聚合（N:1）」。
 
 ## 环境约定
@@ -27,12 +31,12 @@ description: 把 B站视频、B站 UP 主投稿 / 合集 / 系列链接、小红
 - 脚本与参考文档都用相对本 SKILL.md 所在目录的路径：`scripts/<name>.py`、`references/<name>.md`。若目标 agent 要求绝对路径，自行拼接技能安装目录。
 - 解释器：任何可用的 Python 3.9+。下文命令以 `python` 为例，类 Unix 环境若只有 `python3` 请自行替换。
 - 临时工作目录：当前工作目录下的 `.content-digest/<内容ID>/`，不要写到技能目录里。下文用 `WORK` 代指，例如 `WORK=".content-digest/BV1xx411c7BF"`。
-- 依赖：B站视频与小红书视频笔记需要 `yt-dlp`；`ffmpeg` / `ffprobe` 推荐（抽音频、抽帧、字幕转 srt），缺失时按「降级矩阵」处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。小红书图文笔记抓取、B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）；批量准备 `batch_prepare.py` 也只用标准库线程池，内部并发调用 `download.py` / `extract_subtitles.py`。
+- 依赖：B站视频需要 `yt-dlp`；`ffmpeg` / `ffprobe` 推荐（抽音频、抽帧、小红书视频抽音频、字幕转 srt），缺失时按「降级矩阵」处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。B站图文（`bili_note.py`）、小红书图文 / 视频（`xhs_note.py`）、雪球图文（`xueqiu_note.py`）抓取与 B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）；小红书视频抽音频用 `ffmpeg`，缺 ffmpeg 时保留完整媒体流为 `.m4a` 供转写；批量准备 `batch_prepare.py` 也只用标准库线程池，内部并发调用 `download.py` / `extract_subtitles.py`。
 - 可选环境变量（全部可留空，模板见 `config.example.env`）：
   - `CONTENT_DIGEST_PYTHON`：装有 `faster-whisper` 的 Python 解释器路径（不设则自动探测）。
   - `CONTENT_DIGEST_FFMPEG_DIR`：`ffmpeg` / `ffprobe` 所在目录（不设则要求已在 `PATH`）。
   - `HF_ENDPOINT` / `HF_HOME`：HuggingFace 镜像与模型缓存目录（网络受限时由使用方自行设置）。
-  - `HTTPS_PROXY` / `HTTP_PROXY`：访问 B站 / 小红书等站点所需的代理（yt-dlp 与脚本均会读取）。
+  - `HTTPS_PROXY` / `HTTP_PROXY`：访问 B站 / 小红书 / 雪球等站点所需的代理（yt-dlp 与脚本均会读取）。
   - `WHISPER_DISABLE_VAD=1`：强制关闭 VAD（默认开启；VAD 把语音全滤掉，或 onnxruntime 缺失 / 加载失败时，脚本会自动关闭 VAD 重试）。
 - 工具映射：文中「查看关键帧」「读取图片」「展示文件」等动作，由目标 agent 用自己的文件读取 / 多模态读图 / 文件输出能力完成；读不了图片时直说「未做画面分析 / 未读图」，不要假装看过。
 - 笔记聚合依赖：`scripts/ingest_notes.py` 的 md / txt / html / docx 抽取只用标准库；PDF 需 `pdftotext`（poppler）或 `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer` 之一；旧版 `.doc` 需 `antiword` 或先另存为 `.docx` / `.pdf` / `.md`。
@@ -58,13 +62,13 @@ python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx
 python scripts/setup_check.py
 ```
 
-输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）、`capabilities`（能力矩阵，含 `xiaohongshu_note`、`bilibili_links`、`notes_ingest`、`notes_pdf`）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的独立解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。缺项时先告诉用户缺什么、怎么装，再决定是否继续：
+输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）、`capabilities`（能力矩阵，含 `bilibili_note`、`xiaohongshu_note`、`xiaohongshu_video`、`xueqiu_note`、`bilibili_links`、`notes_ingest`、`notes_pdf`）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的独立解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。缺项时先告诉用户缺什么、怎么装，再决定是否继续：
 
 - `yt-dlp`：`pip install -U yt-dlp`（或系统包管理器 / 可执行文件）。
 - `ffmpeg` / `ffprobe`：用系统包管理器安装，或下载静态包并把可执行文件目录加入 `PATH`（或设置 `CONTENT_DIGEST_FFMPEG_DIR`）。
 - 本地转写：`pip install faster-whisper`（推荐）；备选 `pip install openai-whisper`（需系统 ffmpeg）。转写只用本地模型，不需要任何 API key。
 
-只报当前任务真正需要的缺项：走字幕路线缺 `ffmpeg` 不影响完成总结；小红书图文笔记只需要 Python（标准库），不依赖 `yt-dlp` / `ffmpeg`。
+只报当前任务真正需要的缺项：走字幕路线缺 `ffmpeg` 不影响完成总结；B站图文、小红书图文、雪球图文只需要 Python（标准库），不依赖 `yt-dlp` / `ffmpeg`；小红书视频不需要 `yt-dlp`（抽音频用 `ffmpeg`，缺失时降级保留媒体流）。
 
 ### 步骤 2：抓取素材与元信息
 
@@ -111,12 +115,27 @@ python scripts/batch_prepare.py --links links.json --workers 3
 - 有 `ffmpeg` 时顺手把字幕转成 `srt`；没有就保留 `vtt`，解析脚本两种都吃。
 - 输出 JSON 里 `subtitle_files` 为空（或 `success` 为 false 且错误信息提示无字幕），说明该视频没有可用字幕，直接进步骤 4。
 
-**小红书（图文笔记）**
+**B站图文（专栏 / 图文动态）**
 
-- 同一命令即可：`download.py` 识别小红书链接后调用 `xhs_note.py`，解析笔记页里的 `__INITIAL_STATE__`，写出 `<笔记ID>.info.json`，并把全部图片按原顺序保存到 `$WORK/images/01.jpg`、`02.jpg`…（`image_files` 给出实际路径）。
-- 输出 JSON 关键字段：`note_type`（`image` 图文 / `video` 视频笔记）、`has_video`、`image_count`、`image_files`、`failed_images`、`warnings`。
-- 页面要求登录或触发风控（`success: false`，`error` 含 403 / 461 或「没有 `__INITIAL_STATE__`」）时，用 `--cookies <Netscape cookies.txt>` 或 `--cookie "a1=...; web_session=..."` 重试；仍失败就如实告诉用户「该笔记无法抓取（可能需要登录）」，不要凭标题编造正文。
-- 图文笔记**不需要**字幕、转写与抽帧，直接跳到步骤 6（逐张读图 + 写笔记）。`has_video` 为 true 且用户关心视频内容时，再对同一链接执行 `download.py --url ... --output "$WORK/video" --video`（或 `--audio` 后走步骤 4）。
+- 同一命令即可：`download.py` 识别 `/read/cv…`、`/read/mobile?id=…`、`/opus/…`、`t.bilibili.com/…` 与指向图文的 `b23.tv` 短链后调用 `bili_note.py`，写出 `<笔记ID>.info.json`（专栏为 `cv<id>`、动态为 `opus<id>`），并把全部图片（页面顶部封面 + 正文配图，按原顺序去重）保存到 `$WORK/images/01.jpg`、`02.jpg`…
+- 输出 JSON 关键字段：`content_type`（`article` 专栏 / `opus` 图文动态）、`note_type`（`image` / `text`）、`char_count`、`image_count`、`image_files`、`failed_images`、`warnings`。
+- 专栏 `/read/cv<id>` 偶尔被服务端切到没有数据的旧版页面，脚本会自动改用 `x/article/view` 接口读取（正文段落与页面同构）；该接口在机房 / 代理 IP 上可能返回 `-352` 风控，此时用 `--cookies assets/cookies/bilibili.txt`（或 `--cookie "SESSDATA=..."`；`scripts/login_check.py --login` 可扫码导出）重试。
+- 图文不需要字幕、转写与抽帧，直接跳到步骤 6（读正文 + 逐张读图 + 写笔记）；请求 `--audio` / `--video` 会明确报错。
+
+**小红书（图文 / 视频笔记）**
+
+- 同一命令即可：`download.py` 识别小红书链接后调用 `xhs_note.py`，解析笔记页里的 `__INITIAL_STATE__`，写出 `<笔记ID>.info.json`，并把全部图片按原顺序保存到 `$WORK/images/01.jpg`、`02.jpg`…（图文笔记为全部图片，视频笔记为封面；`image_files` 给出实际路径）。
+- 输出 JSON 关键字段：`note_type`（`image` 图文 / `video` 视频笔记）、`has_video`、`duration`（视频秒数）、`image_count`、`image_files`、`failed_images`、`warnings`。
+- 页面要求登录或触发风控（`success: false`，`error` 含 403 / 461 / 300031 或「没有 `__INITIAL_STATE__`」）时，用 `--cookies <Netscape cookies.txt>` 或 `--cookie "a1=...; web_session=..."` 重试；仍失败就如实告诉用户「该笔记无法抓取（可能需要登录 / 被风控）」，不要凭标题编造正文。
+- 图文笔记（`has_video: false`）**不需要**字幕、转写与抽帧，直接跳到步骤 6（逐张读图 + 写笔记）。
+- 视频笔记（`has_video: true`）按视频流程：① `download.py --url ... --output "$WORK" --audio` 下载音频（直接从笔记数据里的视频流取数，`ffmpeg` 抽成 `<id>.m4a`；无 `ffmpeg` 时保留完整媒体流为 `.m4a` 并给 warning）→ 步骤 4 本地转写；② 需要画面时 `download.py --url ... --output "$WORK/video" --video` 下载视频（默认 720p，按短边，`--max-height` 可调；不依赖 yt-dlp）→ 步骤 5 抽帧；③ 正文 + 封面 + `transcript.txt` + 关键帧一起进步骤 6。小红书视频没有平台字幕，文字内容靠本地转写。
+
+**雪球（图文）**
+
+- 同一命令即可：`download.py` 识别 `xueqiu.com/<用户ID>/<帖子ID>` 后调用 `xueqiu_note.py`，解析帖子页里的 `window.SNOWMAN_STATUS`（完整正文与图片列表），写出 `<xq帖子ID>.info.json`，把 HTML 正文转纯文本（保留段落 / 列表 / 链接文字，去掉标签与 `&nbsp;`），并把全部图片（去掉 `!thumb.jpg` 等缩略后缀后按原顺序）保存到 `$WORK/images/`。
+- 输出 JSON 关键字段：`content_type`（`status` 帖子 / `article` 长文）、`note_type`（`image` / `text`）、`char_count`、`image_count`、`image_files`、`failed_images`、`warnings`。
+- 公开帖通常无需登录；页面要求登录或触发风控时用 `--cookie` / `--cookies` 传入雪球登录态；主页 / 个股页 / 行情页等其他雪球链接会返回「不是雪球图文帖链接」。
+- 图文不走步骤 3–5，直接跳到步骤 6；请求 `--audio` / `--video` 会明确报错。
 
 ### 步骤 3：提取字幕文本（仅视频）
 
@@ -158,7 +177,7 @@ python scripts/run_local.py --input-dir "$WORK" --output "$WORK/transcript.txt" 
 - 视频是课件 / 幻灯片、软件演示、编程教程、图表讲解、游戏流程、绘画或制作过程 —— 画面里常有旁白没说的信息。
 - 字幕缺失且音频也拿不到，只能靠画面。
 
-访谈、播客、纯口播且字幕充足时跳过，省时间（笔记无需写「未抽帧」）。**小红书图文笔记不走这一步**：`images/` 里的每张图片都是素材，要逐张读取，不是抽样。
+访谈、播客、纯口播且字幕充足时跳过，省时间（笔记无需写「未抽帧」）。**图文笔记（B站图文 / 小红书图文 / 雪球图文）不走这一步**：`images/` 里的每张图片都是素材，要逐张读取，不是抽样；小红书视频笔记按视频处理，需要画面时照常抽帧。
 
 ```bash
 python scripts/download.py --url "VIDEO_URL" --output "$WORK/video" --video
@@ -192,7 +211,7 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 - 来源写清平台、作者、发布日、链接；发布日期缺失而用整理日时明确标注「整理日」。
 - 限制（字幕空洞、图片缺失、关键画面未核验、识别存疑）只在确有其事时写进「限制」行，不凭猜测补内容；自动字幕 / 机器转写涉及人名、术语、数字且不确定时写入限制。
 - 长素材（转录超过 5 万字符）：按 `references/prompt_templates.md`「长素材处理」执行；K 类须先逐段列原文单元再写清单，不用分段摘要代替核对。
-- 小红书图文：封面 / 标题常夸张，正文和图片才是内容；图片里的文字（截图、书摘、清单、表格）要读出来并入笔记；正文与图片不一致时指出并注明依据。
+- 小红书（图文 / 视频）与 B站图文、雪球图文：封面 / 标题常夸张，正文、图片与画面才是内容；图片里的文字（截图、书摘、清单、表格）要读出来并入笔记；视频笔记以转写 + 关键帧为主；正文与图片 / 画面不一致时指出并注明依据。
 - 普通笔记总字数上限计入摘要、可选要点、正文与行动，不计来源与限制说明；K 类默认直接进知识清单，有跨题规律才加「速览」。各项口径以 `references/note_template.md` 为准。
 - 插图（可选）：只在图能让原文关系更容易看懂时才画轻量 Mermaid 插图，放在对应段落之后、每节最多 1 张；没有明确关系，或只是把段落换成几个色块，就不画也不留占位。规则、骨架与色板见 `references/note_template.md`「Mermaid 插图」。
 - 写完按 `references/note_template.md`「验收要求」自检。
@@ -212,13 +231,13 @@ python scripts/extract_frames.py --input "$WORK/video/<视频文件>" --output-d
 ./<UP 主或作者昵称>/<yyyymmdd>-<标题简述>.md
 ```
 
-- **目录名**：`uploader`（B站 UP 主 / 小红书博主昵称）；只保留字母数字（含中文）与连字符，空则 `未知作者`。
+- **目录名**：`uploader`（B站 UP 主 / 小红书博主 / 雪球用户昵称）；只保留字母数字（含中文）与连字符，空则 `未知作者`。
 - **文件名**：`yyyymmdd-标题简述.md`。`yyyymmdd` 取内容**发布日期**（`*.info.json` 的 `upload_date`）；解析不到时用整理当天，并在「来源」的日期后注明「（整理日）」。标题简述去掉话题标签与标点，最长 30 字。
 - **笔记聚合（N:1）的输出路径**：默认 `./<共同作者或聚合笔记>/<yyyymmdd>-<标题简述>.md`；日期取主来源发布日期，缺失用整理日并标「（整理日）」。
 - 用脚本算路径并检查同名冲突（不会写文件内容）：
 
 ```bash
-# --info-json 用步骤 2 下载输出里的 info_json 路径（B站为 <id>_p1.info.json，小红书为 <id>.info.json）
+# --info-json 用步骤 2 下载输出里的 info_json 路径（B站视频为 <id>_p1.info.json；B站图文 / 小红书 / 雪球为 <id>.info.json，ID 形如 cv<id>、opus<id>、<笔记ID>、xq<帖子ID>）
 python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base-dir .
 ```
 
@@ -237,23 +256,25 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 | `transcript.txt` | 最终文本（带时间戳；批量流程里字幕文本与转写输出同名，转写会覆盖） |
 | `video/` | 需要画面分析时下载的视频 |
 | `frames/` | 关键帧 + `frames.json` 时间索引 |
-| `images/` | 小红书图文笔记的图片（`01.jpg`、`02.jpg`…） |
+| `images/` | 图文笔记的图片（B站图文 / 小红书 / 雪球，`01.jpg`、`02.jpg`…；视频笔记的封面也在其中） |
 
 ## 降级矩阵
 
 | 缺失 / 失败 | 处理 |
 |---|---|
 | 没有字幕 | 下音频跑本地 Whisper（`run_local.py`）；仍失败如实告知，不伪造 |
-| 缺 `ffmpeg` | 字幕照常拿（保留 vtt）；`bestaudio` 仍能下音频，faster-whisper 仍能转写；只有抽帧、srt 转换不可用 |
+| 缺 `ffmpeg` | 字幕照常拿（保留 vtt）；`bestaudio` 仍能下音频，faster-whisper 仍能转写；小红书视频音频降级保存完整媒体流为 `.m4a`（可转写）；只有抽帧、srt 转换不可用 |
 | 缺 `ffprobe` | 抽帧前算不出时长，脚本会直接报错；改用 `--interval` 固定间隔或提示装 ffmpeg |
 | B站要先登录 | 加 `--cookies-from-browser chrome`；仍失败则提示用户导出 cookies 文件并用 `--cookies` 传入 |
 | UP 主投稿列表返回 `-352` / HTTP `412` | 触发 B站风控：不要连续重试；加 `--cookies-from-browser chrome`（或 `--cookies` / `--cookie`）用登录态重试；可用 `scripts/login_check.py --cookies <cookies.txt> --test-space <mid>` 一次导入 cookies、校验登录态并实测投稿接口；仍失败如实告知，改用该 UP 主的合集 / 系列链接或逐个粘贴视频链接 |
 | 输入的是 UP 主空间 / 合集 / 系列链接 | 先 `expand_links.py` 展开（或直接 `batch_prepare.py --url` 展开并并发准备素材）；`download.py` 遇到聚合链接会报错并提示 |
 | 批量准备里个别视频失败 | `batch_prepare.py` 的 `videos[].error` 给出原因，其余视频照常继续；失败项按单个视频流程重试（补 cookies / 换网络），仍失败如实告知 |
 | 视频无法下载 | 校验 URL；提示更新 `yt-dlp`（`pip install -U yt-dlp`） |
-| 非 B站 / 小红书链接 | `download.py` 返回「不支持的链接」；告诉用户当前只支持 B站与小红书，不要尝试绕过 |
-| 小红书页面要登录 / 触发风控 | `--cookie "…"` 或 `--cookies <cookies.txt>` 重试；仍失败如实告知「无法抓取（需要登录）」 |
-| 小红书图文笔记请求 `--audio` / `--video` | 脚本会报 `小红书图文笔记没有音频/视频`；改用默认模式抓正文与图片 |
+| 非支持平台的链接（B站 / 小红书 / 雪球以外） | `download.py` 返回「不支持的链接」；告诉用户当前只支持 B站（视频 / 图文 / 聚合链接）、小红书（图文 / 视频）与雪球（图文），不要尝试绕过 |
+| B站图文专栏接口返回 `-352` / HTTP `412` | 触发风控：不要连续重试；用 `--cookies assets/cookies/bilibili.txt`（或 `--cookie "SESSDATA=..."`）重试，或 `login_check.py --login` 扫码导出；仍失败如实告知 |
+| 雪球页面没有 `SNOWMAN_STATUS` | 帖子可能已删除、仅登录可见或页面结构变化：确认链接可在浏览器打开，必要时用 `--cookie` / `--cookies` 重试；仍失败如实告知 |
+| 小红书页面要登录 / 触发风控 | `--cookie "…"` 或 `--cookies <cookies.txt>` 重试；仍失败如实告知「无法抓取（需要登录 / 被风控）」 |
+| 图文笔记请求 `--audio` / `--video`（小红书图文 / B站图文 / 雪球图文） | 脚本会报「…没有音频/视频」；改用默认模式抓正文与图片 |
 | 小红书部分图片下载失败 | 输出 JSON 的 `failed_images` / `warnings` 会列出；在笔记「限制」行写「N 张中 M 张失败」，并检查是否缺关键信息 |
 | 转写报缺依赖 | 提示 `pip install faster-whisper`，或用 `CONTENT_DIGEST_PYTHON` 指定已有环境 |
 | GPU 初始化 / 推理失败 | 自动回落 CPU 重试，无需改参数；仍失败再查 cuDNN / cuBLAS |
@@ -275,5 +296,9 @@ rm -rf "$WORK"   # 先确认 $WORK 确为 .content-digest/ 下的临时目录
 
 - 「帮我归纳这个 B站教程的方法 https://www.bilibili.com/video/BVxxxxx」
 - 「把这个 UP 主合集里的视频都整理成笔记 https://space.bilibili.com/xxxx/lists/xxxx?type=season」
+- 「把这篇 B站专栏整理成笔记 https://www.bilibili.com/read/cv12345678」
+- 「把这个 B站图文动态整理成笔记 https://www.bilibili.com/opus/1234567890123456789」
 - 「把这篇小红书整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx」
+- 「把这条小红书视频整理成笔记 https://www.xiaohongshu.com/explore/xxxxxxxx」
+- 「把这篇雪球帖子整理成笔记 https://xueqiu.com/1234567890/234567890」
 - 「视频里演示了哪几步操作？[URL]」

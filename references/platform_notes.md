@@ -1,6 +1,6 @@
 # 平台与排障说明
 
-支持平台：B站（视频，以及 UP 主投稿 / 合集 / 系列 / 总览等聚合链接）与小红书（图文笔记 / 视频笔记）。其他平台的链接会被 `download.py` 拒绝（`不支持的链接`）。
+支持平台：B站（视频、专栏 / 图文动态、UP 主投稿 / 合集 / 系列 / 总览等聚合链接）、小红书（图文笔记 / 视频笔记）与雪球（图文帖）。其他平台的链接会被 `download.py` 拒绝（`不支持的链接`）。
 
 ## B站（bilibili.com）
 
@@ -50,6 +50,22 @@ python scripts/login_check.py --login --test-space 517327498 --compare-anonymous
 - 之后：登录态有效时 `--login` 先无头复用资料目录直接导出（不弹窗）；只有登录过期才再次弹窗。`--login-timeout` 调等待秒数（默认 300），`--profile` 换资料目录。
 - 依赖：`pip install playwright`（只用系统浏览器 channel，无需 `playwright install` 下载浏览器）；未安装时其余三种方式（文件 / Cookie 头 / `--cookies-from-browser`）不受影响，脚本仍只用标准库。
 - 实测（2026-12-31，本机代理出口）：首次 `--login` 弹出 Edge 窗口，扫码后约 33 秒完成导出 + 保存 + nav 校验 + 投稿接口实测并自动关窗；之后 `--login` 无头复用资料目录约 6 秒完成、不弹窗（`browser_login.reused=true`）。
+
+### 图文（专栏 / 图文动态，bili_note.py）
+
+`download.py` 识别下列链接后调用 `scripts/bili_note.py`（纯标准库），抓正文 + 图片，不走 yt-dlp：
+
+| 链接 | 处理 |
+|---|---|
+| `bilibili.com/read/cv<数字>`、`read/mobile?id=<数字>` | 读取页面 `__INITIAL_STATE__.detail`；页面被服务端切到旧版空壳（无状态、落到 `/read/cv<id>/`）时回退 `x/article/view?id=<cv>`（`data.opus.content.paragraphs` 与页面同构） |
+| `bilibili.com/opus/<数字>`、`m.bilibili.com/opus/<数字>`、`t.bilibili.com/<数字>` | 读取 opus 页面 `__INITIAL_STATE__.detail`（`t.bilibili.com` 先规范成 `www.bilibili.com/opus/<id>`） |
+| `b23.tv/<短码>` | 先跟随跳转判断：指向图文 / 动态走 bili_note，指向视频仍交给 yt-dlp，指向聚合链接给出展开提示 |
+
+- 页面 `modules` 解析：`MODULE_TYPE_AUTHOR`（`name` / `mid` / `pub_ts` / `pub_time`）、`MODULE_TYPE_TITLE`、`MODULE_TYPE_TOPIC`、`MODULE_TYPE_TOP`（`display.album.pics` 封面）、`MODULE_TYPE_CONTENT`（`paragraphs`：`para_type=1` 文本节点 `word.words` / `rich.text`，`para_type=2` 图片 `pic.pics`，其他段落类型尽量提取可见文本）、`MODULE_TYPE_STAT`、`MODULE_TYPE_COPYRIGHT`。
+- 笔记 ID：带 `cv` 编号（`read/cv`，或 opus 页 `basic.article_type=4` 且 `rid_str` 为数字 / 版权 `right_text=cv<id>`）→ `cv<id>`；否则 `opus<opus_id>`。图片列表 = 顶部封面 + 正文配图（按 URL 去重，`http://` 统一成 `https://`），按原顺序保存到 `images/01.jpg…`。
+- 输出 JSON：`content_type`（`article` / `opus`）、`note_type`（`image` / `text`）、`char_count`、`image_count`、`image_files`、`failed_images`、`warnings`；`<笔记ID>.info.json` 字段与 yt-dlp / 小红书 info.json 兼容（`description` 为纯文本正文，`uploader` 为作者名，`upload_date` 为发布日期）。
+- 风控：opus 页面与专栏页面通常匿名可读；`x/article/view` 在机房 / 代理 IP 上可能返回 `-352`（风控校验失败）。遇到 `-352` 不要连续重试：用 `--cookies assets/cookies/bilibili.txt`（或 `--cookie "SESSDATA=..."`）重试；`login_check.py --login` 可扫码导出。请求 `--audio` / `--video` 会明确报错「B站图文没有音频/视频」。
+- 图文不需要字幕、转写与抽帧，直接进入写作步骤。
 
 ### UP 主投稿 / 合集 / 系列 / 总览（expand_links.py）
 
@@ -106,6 +122,8 @@ python scripts/batch_prepare.py --links links.json --skip-audio
 | 拿不到字幕 | 视频本身没字幕，走 `--audio` + `run_local.py` |
 | 需要登录 | 加 `--cookies-from-browser chrome` |
 | `download.py` 报「这是 B站的…链接，不是单个视频」 | 先用 `expand_links.py` 展开为视频链接，或用 `batch_prepare.py --url` 展开并并发准备素材 |
+| B站图文专栏接口返回 `-352` / HTTP `412` | 专栏页面被切到旧版空壳且专栏接口触发风控：用 `--cookies assets/cookies/bilibili.txt` 或 `--cookie "SESSDATA=..."` 重试；`login_check.py --login` 扫码导出；仍失败如实告知 |
+| B站图文 / 雪球图文请求 `--audio` / `--video` | 图文没有音视频：去掉 `--audio` / `--video` 用默认模式抓正文与图片 |
 | `expand_links.py` 报 `-352` / HTTP `412` | UP 主投稿列表被风控：不要连续重试；加 cookies 登录态重试；或改贴合集 / 系列链接 |
 | `--cookies-from-browser` 报 `Could not copy Chrome cookie database` / `Failed to decrypt with DPAPI` | Chrome / Edge 运行中锁库，或新版 v20 应用绑定加密：用 `scripts/login_check.py --login` 自动扫码登录导出，或改用扩展导出 cookies.txt 后 `login_check.py --cookies <path> --test-space <mid>` |
 | 一批视频逐个处理太慢 | 用 `batch_prepare.py`（`--url` / `--links`）并发抓字幕与音频，再用 `transcribe_jobs[]` 一次批量转写（见上）；抽帧仍逐视频 |
@@ -114,11 +132,11 @@ python scripts/batch_prepare.py --links links.json --skip-audio
 
 ---
 
-## 小红书（xiaohongshu.com）图文笔记
+## 小红书（xiaohongshu.com）图文 / 视频笔记
 
 ### 抓取原理
-- `download.py` 识别小红书链接后调用 `scripts/xhs_note.py`（纯标准库），读取笔记页 HTML 里的 `window.__INITIAL_STATE__`，取 `note.noteDetailMap[<id>].note`：标题、正文 `desc`、作者 `user.nickname`、发布时间 `time`（毫秒）、标签 `tagList`、图片 `imageList`。
-- 图片按 `WB_DFT`（默认原图）→ `urlDefault` → 其它 `infoList` → `urlPre` 的顺序选源，保存到 `$WORK/images/01.jpg`、`02.jpg`…；`<笔记ID>.info.json` 沿用与 yt-dlp 相同的字段（`title` / `uploader` / `upload_date` / `webpage_url` / `description`），并附 `note_type`、`has_video`、`tags`、`images`、`interact`。
+- `download.py` 识别小红书链接后调用 `scripts/xhs_note.py`（纯标准库），读取笔记页 HTML 里的 `window.__INITIAL_STATE__`，取 `note.noteDetailMap[<id>].note`：标题、正文 `desc`、作者 `user.nickname`、发布时间 `time`（毫秒）、标签 `tagList`、图片 `imageList`；视频笔记另取 `video.media.stream`（h264 / h265 / av1 的 `masterUrl` / `backupUrls`、宽高、码率、`duration` 毫秒）、`video.consumer.originVideoKey` 与时长（`duration`，秒）。
+- 图片按 `WB_DFT`（默认原图）→ `urlDefault` → 其它 `infoList` → `urlPre` 的顺序选源，保存到 `$WORK/images/01.jpg`、`02.jpg`…；`<笔记ID>.info.json` 沿用与 yt-dlp 相同的字段（`title` / `uploader` / `upload_date` / `webpage_url` / `description`），并附 `note_type`（`image` / `video`）、`has_video`、`duration`、`tags`、`images`、`interact`。
 - 链接形态：`https://www.xiaohongshu.com/explore/<id>`、`/discovery/item/<id>?xsec_token=...`、以及 `xhslink.com` 短链（自动跟随跳转取得真实 ID）。
 
 ### 登录 / 风控
@@ -127,17 +145,23 @@ python scripts/batch_prepare.py --links links.json --skip-audio
   - 先请用户从 App / 网页重新走「分享 → 复制链接」拿**完整链接**（带 `xsec_token`）；
   - 仍失败时带 Cookie 重试：方式 1，浏览器登录小红书后导出 Netscape 格式 cookies.txt → `--cookies "<cookies.txt>"`；方式 2，从浏览器请求头复制 Cookie → `--cookie "a1=...; web_session=..."`；
   - 不要把 cookies 提交到版本库（`assets/cookies/` 已被 `.gitignore` 忽略）。
+- 实测（2027-01-01，本机代理出口）：未登录请求探索页 / 笔记页被跳转 `/website-login/error?...error_code=300012`（安全限制）或 `/404/sec_...?...error_code=300031`（当前笔记暂时无法浏览，含带 `xsec_token` 的公开链接）；`xhs_note.parse_note_html` 对这类重定向统一报「笔记无法浏览（可能已删除、仅自己可见、触发风控 / 需要登录，或链接缺少 xsec_token）」，按上面步骤处理，不要连续重试。
 - 抓取失败就如实告知，不要凭标题 / 封面猜正文。
 
 ### 视频笔记
 
-- `has_video: true` 的笔记也有 `imageList`（封面 / 画面帧），默认仍先抓正文与图片；需要视频 / 音频时对同一链接再执行：
+- `has_video: true` 的笔记也有 `imageList`（封面 / 画面帧），默认仍先抓正文与封面，`duration` 为秒数。
+- `--video` / `--audio` 由 `xhs_note.fetch_media` 直接用 `video.media.stream` 里的视频流地址下载（不经 yt-dlp）：
 
 ```bash
-python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --audio 后 run_local.py
+python scripts/download.py --url "URL" --output "$WORK" --audio        # → <id>.m4a（ffmpeg 抽音频）
+python scripts/download.py --url "URL" --output "$WORK/video" --video  # → <id>.mp4（默认 720p）
 ```
 
-- 小红书视频没有字幕，要文字内容就走 `--audio` + `run_local.py` 本地转写。
+- `--video` 默认 720p：按**短边**选（竖屏 1080×1920 记 1080、720×1280 记 720），取不超过 `--max-height` 的最高分辨率，同分辨率优先 h264；输出 `<笔记ID>.mp4`。
+- `--audio` 选最小可下载流，下载后用 `ffmpeg -vn -c:a copy` 抽成 `<笔记ID>.m4a`（copy 失败则转 AAC 192k）；没有 `ffmpeg` 或抽取失败时，把完整媒体流保存为 `<笔记ID>.m4a` 并给出 warning（faster-whisper 用 PyAV 仍可解码转写）。
+- 没有可用 stream 地址时回退 `video.consumer.originVideoKey` → `https://sns-video-bd.xhscdn.com/<key>`；都失败才报错并提示 cookies。
+- 小红书视频没有平台字幕，要文字内容就走 `--audio` + `run_local.py` 本地转写；需要画面时再 `--video` + `extract_frames.py`。
 
 ### 常见问题
 
@@ -148,6 +172,28 @@ python scripts/download.py --url "URL" --output "$WORK/video" --video   # 或 --
 | `未找到笔记内容` | 笔记已删除 / 仅自己可见，或分享页不是笔记页 |
 | 部分图片 `failed_images` | 单张 CDN 失败不影响其它图片；在笔记「限制」行写明失败张数 |
 | `小红书图文笔记没有音频/视频` | 该笔记是图文，去掉 `--audio`/`--video` 用默认模式 |
+| 页面跳到 `/website-login/error`（300012）或 `/404/sec_...`（300031） | 触发风控 / 需要登录：从 App 重新复制完整分享链接（带 `xsec_token`），并用 `--cookie` / `--cookies` 重试，不要连续重试 |
+| 视频流下载失败 / 403 | 确认链接在浏览器可播放；用 `--cookie` / `--cookies` 重试；仍失败如实告知 |
+
+---
+
+## 雪球（xueqiu.com）图文
+
+### 抓取原理
+- 支持链接：`https://xueqiu.com/<用户ID>/<帖子ID>`（`www.xueqiu.com` 同，query 忽略）；主页、个股页（`/S/SH600519`）、行情页等不支持，会报「不是雪球图文帖链接」。
+- `download.py` 识别后调用 `scripts/xueqiu_note.py`（纯标准库）：读取帖子页 HTML 里的 `window.SNOWMAN_STATUS = {...}`（完整状态 JSON），取 `text`（全文 HTML，比被截断的 `description` 完整）、`title`、作者 `user.screen_name`、`created_at`（毫秒）、`pic` / `pic_sizes` / `image_info_list`、`tags` / `topic_title`、互动计数。
+- 正文转换：`<br/>` / `<p>` / `<li>` / 块级标签保留换行与 `- ` 列表，`<a>` 保留链接文字（如 `$贵州茅台(SH600519)$`），去标签、去 `&nbsp;` / 零宽字符，压缩空行。
+- 图片：`pic` 按逗号拆开，去掉 `!thumb.jpg` 等缩略后缀取原图（`https://xqimg.imedao.com/...`），宽高取 `pic_sizes` / `image_info_list`，按原顺序保存到 `$WORK/images/01.jpg…`。
+- 笔记 ID 为 `xq<帖子ID>`，info.json 字段与 yt-dlp / 小红书 info.json 兼容；`content_type` 为 `status`（普通帖）或 `article`（长文 `is_column`），`note_type` 为 `image` / `text`，`has_video` 仅记录状态里是否带视频信息（不下载视频）。
+- 公开帖通常无需登录（直接抓页面即可）；需要登录或触发风控时用 `--cookie` / `--cookies` 传入雪球 cookies（`xq_a_token` 等）。实测（2027-01-01，本机代理出口）：`7442138062/423107570`（长文 + 1 图）与 `3416017470/423106442`（3 图）匿名抓取成功，图片可正常下载。
+
+### 常见问题
+
+| 现象 | 处理 |
+|---|---|
+| `未找到帖子内容` / 页面被跳到登录页 | 帖子可能已删除、仅登录可见或触发风控：确认链接可在浏览器打开；必要时用 `--cookie` / `--cookies` 重试；仍失败如实告知 |
+| `不是雪球图文帖链接` | 只支持 `xueqiu.com/<用户ID>/<帖子ID>`；主页 / 个股页 / 行情页请换成具体帖子链接 |
+| 部分图片 `failed_images` | 单张 CDN 失败不影响其它图片；在笔记「限制」行写明失败张数 |
 
 ---
 

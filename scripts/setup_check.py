@@ -163,7 +163,10 @@ def main():
         "degraded": sorted(set(degraded)),
         "capabilities": {
             "subtitles": bool(yt_dlp["installed"]),
+            "bilibili_note": True,
             "xiaohongshu_note": True,
+            "xiaohongshu_video": True,
+            "xueqiu_note": True,
             "bilibili_links": True,
             "audio_transcribe_local": bool(
                 yt_dlp["installed"] and (modules["faster_whisper"] or modules["whisper"] or venv_python)),
@@ -181,7 +184,10 @@ def main():
     else:
         labels = {
             "subtitles": "字幕抓取",
+            "bilibili_note": "B站图文抓取（专栏 / 图文动态）",
             "xiaohongshu_note": "小红书图文抓取",
+            "xiaohongshu_video": "小红书视频抓取（音视频直连下载）",
+            "xueqiu_note": "雪球图文抓取",
             "bilibili_links": "UP 主/合集/系列链接展开",
             "audio_transcribe_local": "本地转写",
             "srt_conversion": "字幕转 srt",

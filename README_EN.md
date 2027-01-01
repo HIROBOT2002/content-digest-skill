@@ -1,19 +1,20 @@
-# content-digest: Turn Bilibili Videos and Xiaohongshu Posts into Knowledge Notes
+# content-digest: Turn Bilibili, Xiaohongshu, and Xueqiu Content into Knowledge Notes
 
 English | [简体中文](README.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/format-Agent%20Skills-blue.svg)](https://agentskills.io/specification)
 
-Turn Bilibili videos and Xiaohongshu posts into **concise, easy-to-look-up, worth-revisiting** Markdown knowledge notes: subtitles (local transcription when insufficient) → key frames / images → saved as `<creator>/<yyyymmdd>-<short-title>.md`.
+Turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu posts into **concise, easy-to-look-up, worth-revisiting** Markdown knowledge notes: subtitles (local transcription when insufficient) → key frames / images → saved as `<creator>/<yyyymmdd>-<short-title>.md`.
 
 `content-digest` is maintained as a standalone, portable skill. It binds to no specific agent or private config: no path placeholders, virtualenvs, or built-in mirror URLs; the core pipeline needs only a standard Python toolchain (`yt-dlp`, `ffmpeg`, etc. installed as needed). Drop the `content-digest/` directory into your agent's skills directory and it works.
 
 ## Features
 
 **Input**
-- **Bilibili**: single videos; uploader / collection / series / overview links are first expanded into a video list (sortable by publish time, sliceable by count), then fetched concurrently.
-- **Xiaohongshu**: text-and-image posts fetch body text, author, publish date, tags, and all images in original order; video posts fetch text and cover first, then video / audio when needed.
+- **Bilibili**: videos and columns / image-text posts (`read/cv…`, `opus/…`); uploader / collection / series / overview links are first expanded into a video list (sortable by publish time, sliceable by count), then fetched concurrently.
+- **Xiaohongshu**: text-and-image posts fetch body text, author, publish date, tags, and all images in original order; video posts fetch text and cover, and can download video / audio directly (audio transcription, key frames).
+- **Xueqiu**: image-text posts fetch title, body (HTML converted to plain text), author, publish date, and all images in original order.
 - **Local notes (N:1 merge)**: one or more markdown / txt / html / docx / pdf files (legacy .doc must be converted first) are extracted with `scripts/ingest_notes.py` and merged into a single knowledge note with minimal knowledge compression.
 - Other platforms are not supported.
 
@@ -94,7 +95,7 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 ## Dependencies
 
 - Required: Python 3.9+
-- As needed: `yt-dlp` (Bilibili videos and Xiaohongshu video posts; not needed for image posts), `ffmpeg` / `ffprobe` (recommended, for audio extraction, key frames, subtitle-to-srt conversion)
+- As needed: `yt-dlp` (Bilibili videos only; not needed for image-text posts or Xiaohongshu video), `ffmpeg` / `ffprobe` (recommended, for audio extraction, key frames, Xiaohongshu video audio extraction, subtitle-to-srt conversion)
 - Optional: `faster-whisper` (local transcription, recommended) or `openai-whisper` (requires system ffmpeg)
 - Optional: `playwright` (only for `login_check.py --login` automatic browser-login cookie export; `pip install playwright`, drives the system Edge / Chrome, no `playwright install` needed)
 - As needed (PDF only, note aggregation): `pdftotext` (poppler) or any Python package among `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer`; scanned PDFs without a text layer need OCR / vision
@@ -120,7 +121,7 @@ This project ships no private configuration; environment variables are listed be
 |---|---|---|
 | `CONTENT_DIGEST_PYTHON` | Optional | When the default interpreter lacks `faster-whisper`, point to a venv Python that has it; read by both `run_local.py` and `setup_check.py` |
 | `CONTENT_DIGEST_FFMPEG_DIR` | Optional | Directory containing `ffmpeg` / `ffprobe` when they are not on `PATH` |
-| `HTTPS_PROXY` / `HTTP_PROXY` | Optional | Provided by the runtime when Bilibili / Xiaohongshu access is restricted; read by `yt-dlp` and the scripts |
+| `HTTPS_PROXY` / `HTTP_PROXY` | Optional | Provided by the runtime when Bilibili / Xiaohongshu / Xueqiu access is restricted; read by `yt-dlp` and the scripts |
 | `HF_ENDPOINT` / `HF_HOME` | Optional | Model mirror and cache directory, set by the user (no mirror built in); cached models load offline |
 | `WHISPER_DISABLE_VAD=1` | Optional | Force VAD off (on by default; automatically disabled and retried when VAD filters out all speech or onnxruntime is unavailable) |
 
@@ -128,7 +129,7 @@ This project ships no private configuration; environment variables are listed be
 
 | Convention | Need | Notes |
 |---|---|---|
-| Cookies (Bilibili / Xiaohongshu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` also accepts `--cookie "SESSDATA=..."`; `login_check.py` supports `--login` QR export or importing extension-exported cookies.txt / JSON, verifies login, and probes the uploader-list API); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`. Sensitive credentials — never commit them (`.gitignore` ignores `assets/cookies/`) |
+| Cookies (Bilibili / Xiaohongshu / Xueqiu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` and Bilibili posts also accept `--cookie "SESSDATA=..."`; `login_check.py` supports `--login` QR export or importing extension-exported cookies.txt / JSON, verifies login, and probes the uploader-list API); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`; Xueqiu: `--cookie "xq_a_token=..."` or `--cookies <cookies.txt>` (usually not needed for public posts). Sensitive credentials — never commit them (`.gitignore` ignores `assets/cookies/`) |
 | Tool mapping | Target-agent adaptation | Viewing key frames / reading images / presenting files use the agent's file-reading, multimodal, and output capabilities; state clearly when images cannot be read |
 | Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md` (both relative to the current working directory) |
 
@@ -141,7 +142,9 @@ In any skill-capable agent, give a link and a request; the agent follows `SKILL.
 ```
 Summarize the method in this Bilibili tutorial https://www.bilibili.com/video/BVxxxxx
 Turn every video in this collection into notes https://space.bilibili.com/xxxx/lists/xxxx?type=season
-Turn this Xiaohongshu post into a note https://www.xiaohongshu.com/explore/xxxxxxxx
+Turn this Bilibili column into a note https://www.bilibili.com/read/cvxxxx
+Turn this Xiaohongshu video into a note https://www.xiaohongshu.com/explore/xxxxxxxx
+Turn this Xueqiu post into a note https://xueqiu.com/xxxx/xxxx
 What is this video about? [URL]
 ```
 
@@ -186,20 +189,26 @@ python scripts/run_local.py --input-dir ".content-digest/A" --output ".content-d
   --input-dir ".content-digest/B" --output ".content-digest/B/transcript.txt" --workers 0
 ```
 
-### C. Xiaohongshu posts
+### C. Posts and Xiaohongshu videos
 
 ```bash
-# Same command (default mode fetches text + all images)
-python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" \
-  --output ".content-digest/xxxxxxxx"
-# → <id>.info.json + images/01.jpg, 02.jpg…
+# Posts (Bilibili column / image-text post, Xiaohongshu post, Xueqiu post): default mode fetches text + all images
+python scripts/download.py --url "https://www.bilibili.com/read/cv12345678" --output ".content-digest/cv12345678"
+python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" --output ".content-digest/xxxxxxxx"
+python scripts/download.py --url "https://xueqiu.com/1234567890/234567890" --output ".content-digest/xq234567890"
+
+# Xiaohongshu video post: fetch text + cover first, then audio (transcription) or video (key frames)
+python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" --output "$WORK"
+python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" --output "$WORK" --audio
+python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" --output "$WORK/video" --video
+# → <id>.info.json + images/01.jpg… (post / cover); $WORK/<id>.m4a; $WORK/video/<id>.mp4
 ```
 
 ### D. Note save path
 
 ```bash
 # Compute the note save path (<creator>/<yyyymmdd>-<title>.md) and check for name collisions
-# Pass the info_json path from A1 (Bilibili: <id>_p1.info.json; Xiaohongshu: <id>.info.json)
+# Pass the info_json path from A1 (Bilibili video: <id>_p1.info.json; Bilibili post / Xiaohongshu / Xueqiu: <id>.info.json)
 python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
@@ -220,12 +229,14 @@ content-digest/                  # repo content-digest-skill root = skill direct
 ├── config.example.env           # optional env-var template (all may stay empty)
 ├── references/
 │   ├── note_template.md         # single writing spec: templates / classification / length caps / acceptance checks
-│   ├── platform_notes.md        # platform differences (Bilibili / Xiaohongshu) and troubleshooting
+│   ├── platform_notes.md        # platform differences (Bilibili / Xiaohongshu / Xueqiu) and troubleshooting
 │   └── prompt_templates.md      # difference guides: method summary / Q&A mode / long-material handling
 ├── scripts/
 │   ├── setup_check.py           # dependency and capability check
-│   ├── download.py              # subtitles / audio / video (yt-dlp) + Xiaohongshu branch
-│   ├── xhs_note.py              # Xiaohongshu post scraper: text, metadata, images (stdlib only)
+│   ├── download.py              # subtitles / audio / video (yt-dlp for Bilibili videos) + post dispatch (Bilibili / Xiaohongshu / Xueqiu)
+│   ├── xhs_note.py              # Xiaohongshu notes: post text + images / video metadata + direct media download (stdlib only)
+│   ├── bili_note.py             # Bilibili posts: column / image-text post text, metadata, images (stdlib only)
+│   ├── xueqiu_note.py           # Xueqiu posts: status text, metadata, images (stdlib only)
 │   ├── expand_links.py          # Bilibili uploader / collection / series link → video list (stdlib only)
 │   ├── batch_prepare.py         # concurrent batch prep: subtitles / text / audio → transcribe_jobs
 │   ├── login_check.py           # Bilibili cookies import / login check / uploader-list API probe
@@ -247,7 +258,7 @@ How this repository stays portable:
 - **Unified naming**: `name: content-digest`, `CONTENT_DIGEST_*`, default dir `.content-digest/`, and the install dir name all match (repo: `content-digest-skill`)
 - **Relative paths only**: scripts and docs reference `scripts/...` / `references/...` relative to the skill directory, with no agent-specific placeholders
 - **Local transcription launcher**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` → current interpreter → `python3` / `python` on `PATH`
-- **Minimal dependencies**: Xiaohongshu scraping and Bilibili link expansion use only the standard library (`urllib` parses `__INITIAL_STATE__`, calls APIs, downloads images); frame-diff MAE is pure Python, no numpy
+- **Minimal dependencies**: Bilibili post, Xiaohongshu, and Xueqiu scraping plus Bilibili link expansion use only the standard library (`urllib` parses `__INITIAL_STATE__` / `SNOWMAN_STATUS`, calls APIs, downloads images); frame-diff MAE is pure Python, no numpy
 - **Environment decides**: `ffmpeg` location, model mirrors, and proxies come only from standard env vars (`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`)
 
 ## License
