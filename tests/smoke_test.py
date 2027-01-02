@@ -2267,10 +2267,18 @@ def test_note_path():
             and res3["author_dir"] == "A-B" and res3["title_slug"] == "未命名"
             and res3["filename"] == "20261230-未命名.md"
         )
+        long_title = "这是一个超过三十个字符的超长标题用来验证自动生成的文件名不会截断标题简述且完整保留全部内容"
+        res4 = note_path.resolve_note_path(
+            base_dir=tmp, info={"uploader": "测试博主", "title": long_title}, today="20261230")
+        ok4 = (
+            len(long_title) > 30
+            and res4["title_slug"] == long_title
+            and res4["filename"] == "20261230-" + long_title + ".md"
+        )
         check(
-            "note_path：<作者>/<yyyymmdd>-<标题>.md、发布日期优先、日期回退、冲突备选名",
-            ok1 and ok2 and ok3,
-            "{0} | {1}".format(res["filename"], res["date_source"]),
+            "note_path：<作者>/<yyyymmdd>-<标题>.md、发布日期优先、日期回退、冲突备选名、超长标题不截断",
+            ok1 and ok2 and ok3 and ok4,
+            "{0} | {1} | long={2} chars".format(res["filename"], res["date_source"], len(res4["title_slug"])),
         )
 
 

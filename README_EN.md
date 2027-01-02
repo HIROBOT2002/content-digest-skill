@@ -56,7 +56,7 @@ The full writing spec for **knowledge notes** (ordinary / K-type templates, clas
 - The cap counts the summary, optional key points, body and action; source and limits are not counted.
 - Tiers are decided by size alone; exactly 5 / 20 / 60 min fall into the tier on the “≤” side (the one with the smaller word cap).
 
-**File name**: `yyyymmdd` is the content's publish date (`upload_date` / Xiaohongshu publish time); if missing, fall back to the digest date and mark “（整理日）” (digest date) after the date in the Source line. The short title drops hashtags and punctuation and is at most 30 characters; multiple notes from the same creator on the same day are told apart by their titles.
+**File name**: `yyyymmdd` is the content's publish date (`upload_date` / Xiaohongshu publish time); if missing, fall back to the digest date and mark “（整理日）” (digest date) after the date in the Source line. The short title only drops hashtags and punctuation — the full title is kept and never truncated; multiple notes from the same creator on the same day are told apart by their titles.
 
 **Knowledge-dense (K-type)**: use only when the body is independently retrievable questions or knowledge points (no ordering dependency between items); decide by content structure only, never by titles like “course” or speaking rate.
 - Go straight into the Knowledge List by default; add an “Overview” only when a cross-item pattern truly exists.

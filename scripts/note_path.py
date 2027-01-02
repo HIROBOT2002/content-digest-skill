@@ -18,12 +18,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from utils import emit  # noqa: E402
 
-MAX_AUTHOR_LEN = 40
-MAX_TITLE_LEN = 30
+MAX_AUTHOR_LEN = 40  # 仅限制作者目录名长度；标题简述保留完整标题，不做截断
 
 
-def _clean_segment(text: str, max_len: int) -> str:
-    """把任意文本清洗成可做目录/文件名的片段：只留字母数字（含中文）、下划线、连字符。"""
+def _clean_segment(text: str, max_len=None) -> str:
+    """把任意文本清洗成可做目录/文件名的片段：只留字母数字（含中文）、下划线、连字符；max_len 为空则不截断。"""
     text = text or ""
     # 去掉小红书/B站常见的话题标签外壳：#话题#、#话题[话题]#、[话题]
     text = re.sub(r"#[^#\n]{1,40}?(?:\[话题\])?#", " ", text)
@@ -31,7 +30,8 @@ def _clean_segment(text: str, max_len: int) -> str:
     text = re.sub(r"\s+", "-", text.strip())
     text = re.sub(r"[^\w-]", "-", text, flags=re.UNICODE)
     text = re.sub(r"[-_]{2,}", "-", text).strip("-_.")
-    text = text[:max_len].rstrip("-_.")
+    if max_len:
+        text = text[:max_len].rstrip("-_.")
     return text
 
 
@@ -40,7 +40,7 @@ def sanitize_author(name: str) -> str:
 
 
 def sanitize_title(title: str) -> str:
-    return _clean_segment(title, MAX_TITLE_LEN) or "未命名"
+    return _clean_segment(title) or "未命名"
 
 
 def _valid_date(text: str) -> str:
