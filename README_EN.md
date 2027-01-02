@@ -5,7 +5,7 @@ English | [简体中文](README.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Agent Skills](https://img.shields.io/badge/format-Agent%20Skills-blue.svg)](https://agentskills.io/specification)
 
-Two tracks: turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu posts into **concise, easy-to-look-up, worth-revisiting** knowledge notes (saved as `<creator>/<yyyymmdd>-<short-title>.md`); and distil novels / films / series / animation / comics into **work-inspiration notes** with transferable writing craft (`<work>-<author/director>.md`, 16 sections D00–D15).
+Two tracks: turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu posts into **concise, easy-to-look-up, worth-revisiting** knowledge notes (saved as `<creator>/<yyyymmdd>-<short-title>.md`); and distil novels / films / series / animation / comics into **work-inspiration notes** with transferable writing craft (saved in a same-named folder: `<work>-<author/director>/<work>-<author/director>.md`, 16 sections D00–D15).
 
 `content-digest` is maintained as a standalone, portable skill. It binds to no specific agent or private config: no path placeholders, virtualenvs, or built-in mirror URLs; the core pipeline needs only a standard Python toolchain (`yt-dlp`, `ffmpeg`, etc. installed as needed). Drop the `content-digest/` directory into your agent's skills directory and it works.
 
@@ -25,7 +25,7 @@ Two tracks: turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu
 
 **Output**
 - **Knowledge notes**: written as Markdown notes per the unified writing spec (next section); where relationships are clear, optional Mermaid diagrams may be added per the spec, at most one per section.
-- **Work-inspiration notes**: by default a single D00–D15 inspiration note (`<work>-<author/director>.md`), with no extra structured attachments.
+- **Work-inspiration notes**: by default a single D00–D15 inspiration note in a folder named after the file (`<work>-<author/director>/<work>-<author/director>.md`), with no extra structured attachments.
 
 ### Writing spec at a glance
 
@@ -67,7 +67,7 @@ The full writing spec for **knowledge notes** (ordinary / K-type templates, clas
 
 **Note aggregation (N:1) and incremental update**: one or more local notes (md / txt / html / docx / pdf) are extracted with `scripts/ingest_notes.py` and merged into a single knowledge note named by the AI (`./XX.md`); whether to compress depends on user request, source overlap and length (keep-first drops nothing essential; compressed mode only drops filler, repetition and minor examples); `--base <mature note>` merges new notes incrementally into a mature knowledge note (original structure kept, source numbers continue). Rules are in `references/note_template.md`「笔记聚合（N:1）与增量更新」.
 
-**Work-inspiration notes (D00–D15)**: novels / films / series / animation / comics follow [`references/work_note_template.md`](references/work_note_template.md): by default a single `# 《Work Title》-Author/Director` plus sixteen sections (D00 meta, D01 promise, D02 world, D03 theme, D04 character arc, D05 relations & antagonists, D06 plot structure, D07 opening, D08 serial engine, D09 pacing & payoffs, D10 conflict & suspense, D11 emotion & expectation, D12 narration & style, D13 chapter craft, D14 reception data, D15 trope transfer) + source & boundaries; no plot recap, no chapter numbers / timecodes in the body, and knowledge-note length caps do not apply. Only this single note is delivered; no separate structured report, cards, scoring, JSON pack, or migration sheet.
+**Work-inspiration notes (D00–D15)**: novels / films / series / animation / comics follow [`references/work_note_template.md`](references/work_note_template.md): by default a single `# 《Work Title》-Author/Director` plus sixteen sections (D00 meta, D01 promise, D02 world, D03 theme, D04 character arc, D05 relations & antagonists, D06 plot structure, D07 opening, D08 serial engine, D09 pacing & payoffs, D10 conflict & suspense, D11 emotion & expectation, D12 narration & style, D13 chapter craft, D14 reception data, D15 trope transfer) + source & boundaries; no plot recap, no chapter numbers / timecodes in the body, and knowledge-note length caps do not apply. Output goes into a folder named after the file: `outputs/<work>-<author/director>/<work>-<author/director>.md` (drafts, chapter cards and `reading/` live in the same folder; a user-specified directory gets the same-named subfolder). Only this single note is delivered; no separate structured report, cards, scoring, JSON pack, or migration sheet.
 
 ## Installation
 
@@ -145,7 +145,7 @@ This project ships no private configuration; see `config.example.env` for the co
 |---|---|---|
 | Cookies (Bilibili / Xiaohongshu / Xueqiu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` and Bilibili posts also accept `--cookie "SESSDATA=..."`; `login_check.py` supports `--login` QR export or importing extension-exported cookies.txt / JSON, verifies login, and probes the uploader-list API); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`; Xueqiu: `--cookie "xq_a_token=..."` or `--cookies <cookies.txt>` (usually not needed for public posts). Sensitive credentials — never commit them (`.gitignore` ignores `assets/cookies/`) |
 | Tool mapping | Target-agent adaptation | Viewing key frames / reading images / presenting files use the agent's file-reading, multimodal, and output capabilities; state clearly when images cannot be read |
-| Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md`, and local-note N:1 results go to `./XX.md` (`XX` named by the AI; both relative to the current working directory) |
+| Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md`, local-note N:1 results go to `./XX.md` (`XX` named by the AI), and work-inspiration notes go to `./outputs/<work>-<author/director>/<work>-<author/director>.md` (folder and file share the same name; all relative to the current working directory) |
 
 Docs use `python` (substitute `python3` if needed); frontmatter keeps only `name` / `description`; agents may add extra fields.
 

@@ -747,6 +747,8 @@ def test_note_template():
 def test_work_notes():
     """内容作品灵感笔记：模板、精简后的参考（框架 / 指南），不另产结构化附件。"""
     skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme_en = (ROOT / "README_EN.md").read_text(encoding="utf-8")
     work_tpl_path = ROOT / "references" / "work_note_template.md"
     work_tpl = work_tpl_path.read_text(encoding="utf-8") if work_tpl_path.is_file() else ""
     blocks = _template_blocks(work_tpl)
@@ -839,6 +841,24 @@ def test_work_notes():
     )
     check("SKILL.md 双主线：作品主线只引用精简后的 3 个参考，不再提供结构化报告 / 知识卡 / 评分 / JSON / 迁移单",
           skill_ok)
+
+    # 4) 作品输出放入与笔记文件同名的文件夹（作品名-作者/导演）
+    work_path = "outputs/<作品名>-<作者/导演>/<作品名>-<作者/导演>.md"
+    folder_ok = (
+        work_path in skill_text
+        and "输出文件夹与笔记文件同名" in skill_text
+        and "outputs/<作品名>-<作者/导演>/reading/batches/" in skill_text
+        and "用户指定目录时，在其下建同名文件夹存放" in skill_text
+        and work_path in readme
+        and "输出文件夹与文件同名" in readme
+        and "outputs/<work>-<author/director>/<work>-<author/director>.md" in readme_en
+        and "folder named after the file" in readme_en
+        and "**输出文件夹与笔记文件同名**：`<作品名>-<作者/导演>/<作品名>-<作者/导演>.md`" in work_tpl
+        and not any(tok in skill_text + readme + readme_en + work_tpl for tok in (
+            "work_id", "W-YYYYMMDD", "outputs/<work_id>", "<work_id>_"))
+    )
+    check("作品输出文件夹与笔记文件同名（outputs/<作品名>-<作者/导演>/<作品名>-<作者/导演>.md）；旧 work_id 目录约定已清除",
+          folder_ok)
 
 
 def test_download_commands_and_cookies():
