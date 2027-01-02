@@ -13,3 +13,6 @@ venv/
 # 操作系统
 .DS_Store
 Thumbs.db
+
+# 本地配置文件（含解释器路径等本机设置）
+config.env

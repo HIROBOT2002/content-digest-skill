@@ -263,6 +263,8 @@ def test_setup_check():
         and "audio_transcribe_api" not in payload["capabilities"]
         and "openai_api_key" not in payload
         and isinstance(payload.get("missing_required"), list)
+        and "config_file" in payload and isinstance(payload.get("config"), dict)
+        and "local_whisper_version" in payload
     )
     check(
         "setup_check 输出可解析 JSON 且含能力矩阵（不含 API 转写）",
@@ -332,6 +334,96 @@ def test_no_youtube_residue():
 def _template_blocks(text):
     """取出文中全部 ```markdown 代码块。"""
     return [m.group(1).strip() for m in re.finditer(r"```markdown\s*\n(.*?)```", text, re.DOTALL)]
+
+
+def test_whisper_config():
+    """Whisper 安装方式与配置文件：config.env 解析、环境变量优先、文档与固定版本清单。"""
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import utils
+    finally:
+        sys.path.pop(0)
+
+    req = ROOT / "requirements-whisper.txt"
+    req_text = req.read_text(encoding="utf-8") if req.is_file() else ""
+    example = (ROOT / "config.example.env").read_text(encoding="utf-8")
+    skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+
+    with tempfile.TemporaryDirectory(prefix="content-digest_smoke_") as tmp:
+        tmp = Path(tmp)
+        cfg = tmp / "config.env"
+        cfg.write_text(
+            "# comment\n"
+            'CONTENT_DIGEST_PYTHON="/opt/whisper/bin/python"\n'
+            "export CONTENT_DIGEST_TEST_KEY = value with spaces\n"
+            "EMPTY_KEY=\n",
+            encoding="utf-8")
+        parsed = utils.read_env_file(cfg)
+        old_python = os.environ.get("CONTENT_DIGEST_PYTHON")
+        old_test = os.environ.get("CONTENT_DIGEST_TEST_KEY")
+        old_cfg_env = os.environ.get("CONTENT_DIGEST_CONFIG")
+        old_loaded = getattr(utils, "_LOADED_CONFIG_FILE", None)
+        try:
+            os.environ.pop("CONTENT_DIGEST_PYTHON", None)
+            os.environ.pop("CONTENT_DIGEST_TEST_KEY", None)
+            os.environ.pop("CONTENT_DIGEST_CONFIG", None)
+            path, loaded = utils.load_config_file(explicit=str(cfg))
+            first = (
+                parsed.get("CONTENT_DIGEST_PYTHON") == "/opt/whisper/bin/python"
+                and parsed.get("CONTENT_DIGEST_TEST_KEY") == "value with spaces"
+                and "EMPTY_KEY" not in loaded
+                and path == str(cfg)
+                and os.environ.get("CONTENT_DIGEST_PYTHON") == "/opt/whisper/bin/python"
+                and os.environ.get("CONTENT_DIGEST_TEST_KEY") == "value with spaces"
+                and "CONTENT_DIGEST_PYTHON" in loaded
+                and utils.loaded_config_file() == str(cfg)
+            )
+            cfg2 = tmp / "config2.env"
+            cfg2.write_text("CONTENT_DIGEST_PYTHON=/other/python\n", encoding="utf-8")
+            os.environ["CONTENT_DIGEST_PYTHON"] = "/keep/python"
+            _, loaded2 = utils.load_config_file(explicit=str(cfg2))
+            second = (os.environ.get("CONTENT_DIGEST_PYTHON") == "/keep/python"
+                      and "CONTENT_DIGEST_PYTHON" not in loaded2)
+            os.environ["CONTENT_DIGEST_CONFIG"] = str(cfg2)
+            os.environ.pop("CONTENT_DIGEST_PYTHON", None)
+            resolved = utils.resolve_config_file()
+            missing = utils.resolve_config_file(explicit=str(tmp / "nope.env"))
+            third = resolved == str(cfg2) and missing is None
+        finally:
+            os.environ.pop("CONTENT_DIGEST_CONFIG", None)
+            if old_cfg_env is not None:
+                os.environ["CONTENT_DIGEST_CONFIG"] = old_cfg_env
+            if old_python is None:
+                os.environ.pop("CONTENT_DIGEST_PYTHON", None)
+            else:
+                os.environ["CONTENT_DIGEST_PYTHON"] = old_python
+            if old_test is None:
+                os.environ.pop("CONTENT_DIGEST_TEST_KEY", None)
+            else:
+                os.environ["CONTENT_DIGEST_TEST_KEY"] = old_test
+            utils._LOADED_CONFIG_FILE = old_loaded
+    check(
+        "config.env：KEY=VALUE / 引号 / export / 注释解析；环境变量优先；CONTENT_DIGEST_CONFIG 可指定且缺文件报空",
+        first and second and third,
+        "first={0} second={1} third={2}".format(first, second, third),
+    )
+
+    docs_ok = (
+        req.is_file() and "faster-whisper==1.2.1" in req_text
+        and "config.env" in example and "CONTENT_DIGEST_PYTHON=" in example
+        and "requirements-whisper.txt" in example
+        and "config.env" in skill_text and "requirements-whisper.txt" in skill_text
+        and "local_whisper_version" in skill_text and "CONTENT_DIGEST_CONFIG" in skill_text
+        and "config.env" in readme and "requirements-whisper.txt" in readme
+        and "config.env" in gitignore
+    )
+    check(
+        "Whisper 安装与配置齐全：requirements-whisper.txt 固定 1.2.1；config.example.env / SKILL / README 说明 config.env 指定解释器",
+        docs_ok,
+        "requirements={0}".format(bool(req_text)),
+    )
 
 
 def test_note_template():
@@ -2734,7 +2826,7 @@ def main():
     print("content-digest 冒烟测试 @ " + str(ROOT))
     print("=" * 60)
     for test in (test_structure, test_scripts_compile, test_utils, test_extract_subtitles,
-                 test_setup_check, test_cli_help, test_local_transcribe_only,
+                 test_setup_check, test_whisper_config, test_cli_help, test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
                  test_xhs_note, test_xhs_video, test_bili_note, test_xueqiu_note,
                  test_work_notes, test_download_commands_and_cookies, test_expand_links,

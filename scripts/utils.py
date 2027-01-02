@@ -20,6 +20,83 @@ VIDEO_PATTERNS = ("*.mp4", "*.mkv", "*.webm", "*.flv", "*.mov", "*.ts", "*.avi")
 # ffmpeg 不在 PATH 时，可通过环境变量 CONTENT_DIGEST_FFMPEG_DIR 指定其所在目录
 FFMPEG_DIR_ENV = "CONTENT_DIGEST_FFMPEG_DIR"
 
+# 配置文件：默认读取技能目录下的 config.env；可用 CONTENT_DIGEST_CONFIG 指定其它文件
+CONFIG_FILE_ENV = "CONTENT_DIGEST_CONFIG"
+DEFAULT_CONFIG_FILENAME = "config.env"
+SKILL_ROOT = Path(__file__).resolve().parents[1]
+_LOADED_CONFIG_FILE = None
+
+
+def _strip_env_quotes(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+        return value[1:-1]
+    return value
+
+
+def read_env_file(path) -> dict:
+    """解析 KEY=VALUE 配置文件：忽略空行与 # 注释，去掉成对引号，不展开变量。"""
+    data = {}
+    try:
+        lines = Path(path).read_text(encoding="utf-8-sig", errors="ignore").splitlines()
+    except OSError:
+        return data
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, raw_value = stripped.split("=", 1)
+        key = key.strip()
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        if not key:
+            continue
+        data[key] = _strip_env_quotes(raw_value)
+    return data
+
+
+def resolve_config_file(explicit=None, skill_root=None):
+    """返回生效的配置文件路径；不存在返回 None。
+
+    优先 explicit / 环境变量 CONTENT_DIGEST_CONFIG；否则用 <技能目录>/config.env。
+    """
+    candidate = (explicit or os.environ.get(CONFIG_FILE_ENV) or "").strip()
+    if candidate:
+        path = Path(candidate).expanduser()
+        return str(path) if path.is_file() else None
+    root = Path(skill_root) if skill_root else SKILL_ROOT
+    path = root / DEFAULT_CONFIG_FILENAME
+    return str(path) if path.is_file() else None
+
+
+def load_config_file(explicit=None, skill_root=None):
+    """把配置文件键值注入 os.environ（已存在且非空的环境变量优先）。返回 (path, loaded_keys)。"""
+    global _LOADED_CONFIG_FILE
+    path = resolve_config_file(explicit, skill_root)
+    if not path:
+        return None, []
+    loaded = []
+    for key, value in read_env_file(path).items():
+        if value == "" or (os.environ.get(key) or "").strip():
+            continue
+        os.environ[key] = value
+        loaded.append(key)
+    _LOADED_CONFIG_FILE = path
+    return path, loaded
+
+
+def loaded_config_file():
+    """返回本次进程加载到的配置文件路径（未加载返回 None）。"""
+    return _LOADED_CONFIG_FILE
+
+
+def config_info() -> dict:
+    return {"config_file": _LOADED_CONFIG_FILE, "config_env": CONFIG_FILE_ENV}
+
+
+# 先加载配置文件，再让 CONTENT_DIGEST_FFMPEG_DIR 等配置项生效
+load_config_file()
+
 
 def ensure_ffmpeg_on_path() -> bool:
     """ffmpeg 不在 PATH 时，尝试 CONTENT_DIGEST_FFMPEG_DIR 指向的目录并临时注入 PATH。"""

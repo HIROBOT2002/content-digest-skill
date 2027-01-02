@@ -43,8 +43,8 @@ content-digest 产出两类互不替代的笔记，按**笔记模板**分流：*
 - 临时工作目录：当前工作目录下的 `.content-digest/<内容ID>/`，不要写到技能目录里。下文用 `WORK` 代指，例如 `WORK=".content-digest/BV1xx411c7BF"`。
 - 作品灵感笔记底稿：当前工作目录下的 `outputs/<work_id>_<作品名>/`（用户指定目录时以用户为准），不要写到技能目录里；`work_id` 沿用 `W-YYYYMMDD-NNN`。
 - 依赖：B站视频需要 `yt-dlp`；`ffmpeg` / `ffprobe` 推荐（抽音频、抽帧、小红书视频抽音频、字幕转 srt），缺失时按「降级矩阵」处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。B站图文（`bili_note.py`）、小红书图文 / 视频（`xhs_note.py`）、雪球图文（`xueqiu_note.py`）抓取与 B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）；小红书视频抽音频用 `ffmpeg`，缺 ffmpeg 时保留完整媒体流为 `.m4a` 供转写；批量准备 `batch_prepare.py` 也只用标准库线程池，内部并发调用 `download.py` / `extract_subtitles.py`。
-- 可选环境变量（全部可留空，模板见 `config.example.env`）：
-  - `CONTENT_DIGEST_PYTHON`：装有 `faster-whisper` 的 Python 解释器路径（不设则自动探测）。
+- 可选配置（全部可留空）：复制 `config.example.env` 为技能目录下的 `config.env`（已被 `.gitignore` 忽略，不要提交），脚本启动时自动读取；已存在的同名环境变量优先于 `config.env`；也可用 `CONTENT_DIGEST_CONFIG` 指向其它配置文件。
+  - `CONTENT_DIGEST_PYTHON`：装有 `faster-whisper` 的 Python 解释器绝对路径（写在 `config.env` 或环境变量；不设则自动探测）。
   - `CONTENT_DIGEST_FFMPEG_DIR`：`ffmpeg` / `ffprobe` 所在目录（不设则要求已在 `PATH`）。
   - `HF_ENDPOINT` / `HF_HOME`：HuggingFace 镜像与模型缓存目录（网络受限时由使用方自行设置）。
   - `HTTPS_PROXY` / `HTTP_PROXY`：访问 B站 / 小红书 / 雪球等站点所需的代理（yt-dlp 与脚本均会读取）。
@@ -169,9 +169,39 @@ python scripts/download.py --url "VIDEO_URL" --output "$WORK" --audio
 python scripts/run_local.py --input-dir "$WORK" --output "$WORK/transcript.txt" --model turbo --timestamps
 ```
 
+**本地 Whisper 安装与配置（不依赖特定 agent）**
+
+安装到独立 venv（固定 `faster-whisper==1.2.1`，不依赖 WorkBuddy 等 agent 自带的 Python）：
+
+```bash
+# Linux / macOS
+python3 -m venv ~/venvs/whisper
+~/venvs/whisper/bin/python -m pip install -U pip
+~/venvs/whisper/bin/python -m pip install -r requirements-whisper.txt
+
+# Windows（PowerShell / cmd）
+python -m venv D:\venvs\whisper
+D:\venvs\whisper\Scripts\python.exe -m pip install -U pip
+D:\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt
+```
+
+在技能目录复制 `config.example.env` 为 `config.env`，把解释器绝对路径写入 `CONTENT_DIGEST_PYTHON`：
+
+```dotenv
+# Linux / macOS
+CONTENT_DIGEST_PYTHON=/home/you/venvs/whisper/bin/python
+# Windows
+# CONTENT_DIGEST_PYTHON=D:/venvs/whisper/Scripts/python.exe
+```
+
+- 脚本启动时自动读取 `<技能目录>/config.env`；同名真实环境变量优先于 `config.env`；也可用 `CONTENT_DIGEST_CONFIG=/path/to/other.env` 指定其它配置文件（模板见 `config.example.env`）。
+- 验证：`python scripts/setup_check.py` 应显示 `local_whisper_python`、`local_whisper_version`（`1.2.1`）与 `audio_transcribe_local: true`；之后直接运行上面的 `run_local.py` 即可，无需再设置环境变量。
+- `requirements-whisper.txt` 固定 `faster-whisper==1.2.1`；脚本也兼容其它可用版本（批推理接口自动适配，失败时回落逐段）。可选 VAD 需要 `onnxruntime`，不装时自动关闭 VAD 重试，不影响转写。
+- 模型首次使用从 HuggingFace 下载，缓存在 `HF_HOME` 或 `~/.cache/huggingface`；离线机器可复制已有缓存目录，并在 `config.env` 或环境变量里设置 `HF_HOME`。
+
 - **转写只支持本地模型**：`faster-whisper`（推荐，不依赖系统 ffmpeg）或 `openai-whisper`（需系统 ffmpeg）。不需要任何 API key，也没有在线转写服务选项。
-- `run_local.py` 自动挑一个装了 `faster-whisper` 的解释器（`CONTENT_DIGEST_PYTHON` 环境变量 > 当前解释器 > `PATH` 上的 `python3` / `python`）并调用 `transcribe.py`；也可以直接调用 `python scripts/transcribe.py --input-dir "$WORK" --output "$WORK/transcript.txt" --timestamps`（用当前解释器）。
-- 如果报缺依赖且 `setup_check.py` 的 `local_whisper_python` 为空，提示用户 `pip install faster-whisper`，或用 `CONTENT_DIGEST_PYTHON` 指定已有环境。
+- `run_local.py` 自动挑一个装了 `faster-whisper` 的解释器（`CONTENT_DIGEST_PYTHON`（环境变量或 `config.env`）> 当前解释器 > `PATH` 上的 `python3` / `python`）并调用 `transcribe.py`；也可以直接调用 `python scripts/transcribe.py --input-dir "$WORK" --output "$WORK/transcript.txt" --timestamps`（用当前解释器）。
+- 如果报缺依赖且 `setup_check.py` 的 `local_whisper_python` 为空，按上面的「本地 Whisper 安装与配置」安装，或在 `config.env` / `CONTENT_DIGEST_PYTHON` 指定已有解释器。
 - 中文内容加 `--language zh` 提升准确率。模型体积与取舍：`tiny`≈75MB（快速预览，中文质量差）、`small`≈480MB（省显存，但 CPU 速度反而慢于 turbo）、`turbo`≈1.6GB（默认，质量最好，GPU float16 约 2–3GB 显存）。赶时间用 `turbo`；显存或内存吃紧才退 `small`。
 - 模型已缓存到本地缓存目录（默认 `~/.cache/huggingface`，可用 `HF_HOME` 修改）时自动离线加载、跳过联网校验；未缓存才联网下载。网络受限时由使用方自行设置 `HF_ENDPOINT`（镜像）或代理，脚本不内置任何镜像地址。
 - **默认 `--device auto`：有可用 CUDA 就用 GPU（优先 float16，不支持时退 int8 / default），初始化或推理失败会自动回落 CPU**；要强制指定用 `--device cuda` / `--device cpu`。回落后 stderr 会打印一行提示。Windows 下脚本会自动把 pip 安装的 `nvidia/*/bin`（cublas / cudnn / cuda_nvrtc）加入 DLL 搜索路径，避免因缺 `cublas64_12.dll` 误回落 CPU。

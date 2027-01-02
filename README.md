@@ -100,13 +100,13 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 
 - 必需：Python 3.9+
 - 按需：`yt-dlp`（仅 B站视频；图文与小红书视频不需要）、`ffmpeg` / `ffprobe`（推荐，用于抽音频、抽帧、小红书视频抽音频、字幕转 srt）
-- 可选：`faster-whisper`（本地转写，推荐）或 `openai-whisper`（需系统 ffmpeg）
+- 可选：`faster-whisper==1.2.1`（本地转写，推荐；见 [`requirements-whisper.txt`](requirements-whisper.txt)）或 `openai-whisper`（需系统 ffmpeg）
 - 可选：`playwright`（仅 `login_check.py --login` 自动导出浏览器登录态用；`pip install playwright`，驱动系统已装 Edge / Chrome，无需 `playwright install`）
 - 按需（仅笔记聚合的 PDF）：`pdftotext`（poppler）或 Python 包 `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer` 任一；扫描版 PDF 无文本层需 OCR / 视觉识别
 
 ```bash
 pip install -U yt-dlp
-pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
+# 本地转写 faster-whisper：按下面「本地 Whisper 安装与配置」在独立 venv 中安装 requirements-whisper.txt
 # ffmpeg / ffprobe 用系统包管理器安装，或下载静态包并加入 PATH
 # （也可用 CONTENT_DIGEST_FFMPEG_DIR 指定其所在目录）
 ```
@@ -115,15 +115,25 @@ pip install faster-whisper   # 可选：本地转写，不依赖系统 ffmpeg
 
 装完自查：`python scripts/setup_check.py`。
 
+### 本地 Whisper 安装与配置（与 agent 无关）
+
+1. 用独立 venv 安装固定版本（不依赖 WorkBuddy 等 agent 自带的 Python）：
+   - Linux / macOS：`python3 -m venv ~/venvs/whisper && ~/venvs/whisper/bin/python -m pip install -r requirements-whisper.txt`
+   - Windows：`python -m venv D:\venvs\whisper`，再运行 `D:\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt`
+2. 复制 `config.example.env` 为技能目录下的 `config.env`（已被 `.gitignore` 忽略，勿提交），设置 `CONTENT_DIGEST_PYTHON=<解释器绝对路径>`（Windows 示例：`D:/venvs/whisper/Scripts/python.exe`）；也可用环境变量 `CONTENT_DIGEST_CONFIG` 指向其它配置文件；已存在的同名环境变量优先于 `config.env`。
+3. 运行 `python scripts/setup_check.py`，确认 `local_whisper_python`、`local_whisper_version`（`1.2.1`）与 `audio_transcribe_local: true`；之后 `scripts/run_local.py` 会自动使用该解释器，模型首次使用自动下载或读取 `HF_HOME` 缓存。
+
+> `requirements-whisper.txt` 固定 `faster-whisper==1.2.1`；可选 VAD 需要 `onnxruntime`（不装时自动关闭 VAD 重试）。
+
 ## 环境变量与目标环境
 
-项目不含任何私有配置；环境变量见下表，Cookies 通过命令行参数传入，工具映射与写权限属于目标环境约定（模板见 `config.example.env`）：
+项目不含任何私有配置；配置文件模板见 `config.example.env`（复制为技能目录下 `config.env` 即生效，环境变量优先于 `config.env`），Cookies 通过命令行参数传入，工具映射与写权限属于目标环境约定：
 
 ### 环境变量
 
 | 配置项 | 要求 | 说明 |
 |---|---|---|
-| `CONTENT_DIGEST_PYTHON` | 可选 | 默认解释器没装 `faster-whisper` 时，指向装有它的 venv python；`run_local.py` 与 `setup_check.py` 都会读取 |
+| `CONTENT_DIGEST_PYTHON` | 可选 | 装有 `faster-whisper` 的解释器绝对路径；写在技能目录 `config.env`（或 `CONTENT_DIGEST_CONFIG` 指向的文件）或真实环境变量中（环境变量优先）；`run_local.py` 与 `setup_check.py` 都会读取 |
 | `CONTENT_DIGEST_FFMPEG_DIR` | 可选 | `ffmpeg` / `ffprobe` 不在 `PATH` 时指定其所在目录 |
 | `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 访问 B站 / 小红书 / 雪球受限时由运行环境提供，`yt-dlp` 与脚本均读取 |
 | `HF_ENDPOINT` / `HF_HOME` | 可选 | 模型镜像与缓存目录，由使用方设置（不内置镜像）；已缓存时自动离线加载 |
@@ -232,7 +242,8 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 ├── SKILL.md                     # 技能定义与工作流（name: content-digest）
 ├── README.md / README_EN.md     # 中文 / 英文说明
 ├── LICENSE                      # MIT
-├── config.example.env           # 可选环境变量模板（全部可留空）
+├── config.example.env           # 配置模板（复制为 config.env 后生效；全部可留空）
+├── requirements-whisper.txt     # 本地转写依赖清单（faster-whisper==1.2.1）
 ├── references/
 │   ├── note_template.md         # 内容知识笔记写作规范：模板 / 分类 / 字数上限 / 验收要求
 │   ├── work_note_template.md    # 内容作品灵感笔记模板：D00–D15 + 写法与验收
@@ -266,7 +277,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 
 - **命名统一**：`SKILL.md` 的 `name: content-digest`、`CONTENT_DIGEST_*` 环境变量、默认目录 `.content-digest/` 与安装目录同名（仓库名 `content-digest-skill`）
 - **只使用相对路径**：脚本与文档按技能目录相对引用（`scripts/...`、`references/...`），无 agent 特定占位符
-- **本地转写启动**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON` → 当前解释器 → `PATH` 上的 `python3` / `python`
+- **本地转写启动**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON`（真实环境变量或 `config.env`）→ 当前解释器 → `PATH` 上的 `python3` / `python`
 - **依赖最小**：B站图文、小红书、雪球抓取与 B站链接展开只用标准库（`urllib` 解析 `__INITIAL_STATE__` / `SNOWMAN_STATUS`、调接口、下图片）；抽帧 MAE 为纯 Python，不用 numpy
 - **环境自决**：`ffmpeg` 位置、模型镜像与代理只由标准环境变量决定（`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`）
 

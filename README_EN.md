@@ -100,13 +100,13 @@ python ~/.workbuddy/skills/content-digest/tests/smoke_test.py
 
 - Required: Python 3.9+
 - As needed: `yt-dlp` (Bilibili videos only; not needed for image-text posts or Xiaohongshu video), `ffmpeg` / `ffprobe` (recommended, for audio extraction, key frames, Xiaohongshu video audio extraction, subtitle-to-srt conversion)
-- Optional: `faster-whisper` (local transcription, recommended) or `openai-whisper` (requires system ffmpeg)
+- Optional: `faster-whisper==1.2.1` (local transcription, recommended; see [`requirements-whisper.txt`](requirements-whisper.txt)) or `openai-whisper` (requires system ffmpeg)
 - Optional: `playwright` (only for `login_check.py --login` automatic browser-login cookie export; `pip install playwright`, drives the system Edge / Chrome, no `playwright install` needed)
 - As needed (PDF only, note aggregation): `pdftotext` (poppler) or any Python package among `pypdf` / `PyMuPDF` / `pdfplumber` / `pdfminer`; scanned PDFs without a text layer need OCR / vision
 
 ```bash
 pip install -U yt-dlp
-pip install faster-whisper   # optional: local transcription, no system ffmpeg required
+# Local transcription (faster-whisper): install requirements-whisper.txt in a dedicated venv as described below
 # Install ffmpeg / ffprobe via your system package manager, or download a static build and add it to PATH
 # (or point CONTENT_DIGEST_FFMPEG_DIR to the directory containing them)
 ```
@@ -115,15 +115,25 @@ pip install faster-whisper   # optional: local transcription, no system ffmpeg r
 
 After installing, run `python scripts/setup_check.py`.
 
+### Local Whisper installation and configuration (agent-agnostic)
+
+1. Install the pinned version into a dedicated venv (independent of WorkBuddy or any agent's bundled Python):
+   - Linux / macOS: `python3 -m venv ~/venvs/whisper && ~/venvs/whisper/bin/python -m pip install -r requirements-whisper.txt`
+   - Windows: `python -m venv D:\venvs\whisper`, then run `D:\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt`
+2. Copy `config.example.env` to `config.env` in the skill directory (ignored by `.gitignore`; never commit it) and set `CONTENT_DIGEST_PYTHON=<absolute path to the interpreter>` (Windows example: `D:/venvs/whisper/Scripts/python.exe`); you may also point `CONTENT_DIGEST_CONFIG` at another config file. Existing environment variables take precedence over `config.env`.
+3. Run `python scripts/setup_check.py` and confirm `local_whisper_python`, `local_whisper_version` (`1.2.1`), and `audio_transcribe_local: true`; `scripts/run_local.py` then uses that interpreter, and models are downloaded or read from the `HF_HOME` cache on first use.
+
+> `requirements-whisper.txt` pins `faster-whisper==1.2.1`; optional VAD requires `onnxruntime` (without it, VAD is disabled and retried automatically).
+
 ## Environment variables and target environment
 
-This project ships no private configuration; environment variables are listed below, cookies are passed via CLI flags, and tool mapping / write access are target-environment conventions (see `config.example.env` for a template):
+This project ships no private configuration; see `config.example.env` for the config template (copy it to `config.env` in the skill directory to take effect; environment variables take precedence over `config.env`). Cookies are passed via CLI flags, and tool mapping / write access are target-environment conventions:
 
 ### Environment variables
 
 | Setting | Need | Notes |
 |---|---|---|
-| `CONTENT_DIGEST_PYTHON` | Optional | When the default interpreter lacks `faster-whisper`, point to a venv Python that has it; read by both `run_local.py` and `setup_check.py` |
+| `CONTENT_DIGEST_PYTHON` | Optional | Absolute path to the interpreter with `faster-whisper`; set it in `config.env` in the skill directory (or a file named by `CONTENT_DIGEST_CONFIG`) or as a real environment variable (env wins); read by `run_local.py` and `setup_check.py` |
 | `CONTENT_DIGEST_FFMPEG_DIR` | Optional | Directory containing `ffmpeg` / `ffprobe` when they are not on `PATH` |
 | `HTTPS_PROXY` / `HTTP_PROXY` | Optional | Provided by the runtime when Bilibili / Xiaohongshu / Xueqiu access is restricted; read by `yt-dlp` and the scripts |
 | `HF_ENDPOINT` / `HF_HOME` | Optional | Model mirror and cache directory, set by the user (no mirror built in); cached models load offline |
@@ -232,7 +242,8 @@ content-digest/                  # repo content-digest-skill root = skill direct
 ├── SKILL.md                     # skill definition and workflow (name: content-digest)
 ├── README.md / README_EN.md     # Chinese / English docs
 ├── LICENSE                      # MIT
-├── config.example.env           # optional env-var template (all may stay empty)
+├── config.example.env           # config template (copy to config.env to activate; all may stay empty)
+├── requirements-whisper.txt     # local transcription dependencies (faster-whisper==1.2.1)
 ├── references/
 │   ├── note_template.md         # knowledge-note writing spec: templates / classification / length caps / acceptance
 │   ├── work_note_template.md    # work-inspiration note template: D00–D15 + writing rules and acceptance
@@ -266,7 +277,7 @@ How this repository stays portable:
 
 - **Unified naming**: `name: content-digest`, `CONTENT_DIGEST_*`, default dir `.content-digest/`, and the install dir name all match (repo: `content-digest-skill`)
 - **Relative paths only**: scripts and docs reference `scripts/...` / `references/...` relative to the skill directory, with no agent-specific placeholders
-- **Local transcription launcher**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` → current interpreter → `python3` / `python` on `PATH`
+- **Local transcription launcher**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` (real env var or `config.env`) → current interpreter → `python3` / `python` on `PATH`
 - **Minimal dependencies**: Bilibili post, Xiaohongshu, and Xueqiu scraping plus Bilibili link expansion use only the standard library (`urllib` parses `__INITIAL_STATE__` / `SNOWMAN_STATUS`, calls APIs, downloads images); frame-diff MAE is pure Python, no numpy
 - **Environment decides**: `ffmpeg` location, model mirrors, and proxies come only from standard env vars (`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`)
 

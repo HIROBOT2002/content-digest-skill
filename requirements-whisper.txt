@@ -1,0 +1,19 @@
+# 本地语音转写依赖（固定版本；配合独立 venv 使用，不依赖任何特定 agent）
+#
+# 安装示例：
+#   python3 -m venv ~/venvs/whisper
+#   ~/venvs/whisper/bin/python -m pip install -U pip
+#   ~/venvs/whisper/bin/python -m pip install -r requirements-whisper.txt
+#   # Windows:
+#   # python -m venv D:/venvs/whisper
+#   # D:/venvs/whisper/Scripts/python.exe -m pip install -r requirements-whisper.txt
+#
+# 然后在技能目录的 config.env 中设置：
+#   CONTENT_DIGEST_PYTHON=/path/to/whisper/bin/python
+#   # Windows 示例：CONTENT_DIGEST_PYTHON=D:/venvs/whisper/Scripts/python.exe
+#
+# 说明：faster-whisper 1.2.1 是本技能实测使用的版本；脚本也兼容其它可用版本
+#       （批推理接口自动适配，失败时回落逐段转写）。
+faster-whisper==1.2.1
+# 可选：启用 faster-whisper 的 VAD 过滤需要 onnxruntime；不装时脚本会自动关闭 VAD 重试，不影响转写
+# onnxruntime>=1.17

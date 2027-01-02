@@ -228,7 +228,7 @@ python scripts/download.py --url "URL" --output "$WORK/video" --video  # → <id
 
 模型首次使用会下载：`tiny`≈75MB、`small`≈480MB、`turbo`≈1.6GB，缓存在 `~/.cache/huggingface`（可用 `HF_HOME` 调整）。
 模型已缓存时脚本自动置 `HF_HUB_OFFLINE=1` 离线加载、跳过联网校验；未缓存才联网下载。需要镜像或代理时由使用方设置 `HF_ENDPOINT` / `HF_HUB_OFFLINE` / `HTTPS_PROXY`，本副本不内置任何镜像地址。
-本地转写用 `scripts/run_local.py` 启动，会自动挑装有 faster-whisper 的解释器（可用 `CONTENT_DIGEST_PYTHON` 指定具体 python）。
+本地转写用 `scripts/run_local.py` 启动，会自动挑装有 faster-whisper 的解释器：`CONTENT_DIGEST_PYTHON`（真实环境变量优先；未设置时读技能目录 `config.env`，模板 `config.example.env`，也可用 `CONTENT_DIGEST_CONFIG` 指向其它文件）> 当前解释器 > PATH 上的 `python3` / `python`。新电脑安装：独立 venv 执行 `pip install -r requirements-whisper.txt`（固定 `faster-whisper==1.2.1`），把解释器绝对路径写入 `config.env` 的 `CONTENT_DIGEST_PYTHON`，再用 `python scripts/setup_check.py` 确认 `local_whisper_version` 与 `audio_transcribe_local`。
 
 CPU（int8，约 12 核）速度参考：
 
