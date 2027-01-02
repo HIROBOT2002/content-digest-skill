@@ -113,15 +113,15 @@ pip install -U yt-dlp
 
 > 若 `faster-whisper` 报 `open() got an unexpected keyword argument 'metadata_errors'`，是 PyAV 版本过新所致，降级即可：`pip install "av==15.1.0"`。
 
-装完自查：`python scripts/setup_check.py`。
+装完自查：`python scripts/setup_check.py`（首次运行会自动探测 Python 解释器并写入 `config.env`）。
 
 ### 本地 Whisper 安装与配置（与 agent 无关）
 
 1. 用独立 venv 安装固定版本（不依赖 WorkBuddy 等 agent 自带的 Python）：
    - Linux / macOS：`python3 -m venv ~/venvs/whisper && ~/venvs/whisper/bin/python -m pip install -r requirements-whisper.txt`
-   - Windows：`python -m venv D:\venvs\whisper`，再运行 `D:\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt`
-2. 复制 `config.example.env` 为技能目录下的 `config.env`（已被 `.gitignore` 忽略，勿提交），设置 `CONTENT_DIGEST_PYTHON=<解释器绝对路径>`（Windows 示例：`D:/venvs/whisper/Scripts/python.exe`）；也可用环境变量 `CONTENT_DIGEST_CONFIG` 指向其它配置文件；已存在的同名环境变量优先于 `config.env`。
-3. 运行 `python scripts/setup_check.py`，确认 `local_whisper_python`、`local_whisper_version`（`1.2.1`）与 `audio_transcribe_local: true`；之后 `scripts/run_local.py` 会自动使用该解释器，模型首次使用自动下载或读取 `HF_HOME` 缓存。
+   - Windows：`python -m venv %USERPROFILE%\venvs\whisper`，再运行 `%USERPROFILE%\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt`（PowerShell 用 `$env:USERPROFILE`）
+2. 运行 `python scripts/setup_check.py`：首次运行会自动探测装有 `faster-whisper` 的解释器（`CONTENT_DIGEST_PYTHON` → 当前解释器 → `PATH` 上的 `python3` / `python` → 激活的 venv / conda → 常见 venv 目录 `~/venvs/*`、`~/.venvs/*`、`~/.virtualenvs/*`，Windows 另有 `<盘符>:/venvs/*`，如 `D:/venvs/whisper`），并把绝对路径写入技能目录 `config.env` 的 `CONTENT_DIGEST_PYTHON`（文件不存在则新建；已有有效配置不覆盖，失效路径自动更新；`--init` 强制重新探测写入，`--no-init` 只检查不写）。也可手工复制 `config.example.env` 为 `config.env` 后编辑；真实环境变量优先于 `config.env`；`CONTENT_DIGEST_CONFIG` 可指向其它配置文件。
+3. 确认输出里的 `config_init`（`written` / `action` / `file` / `value`）以及 `local_whisper_python`、`local_whisper_version`（`1.2.1`）与 `audio_transcribe_local: true`；之后 `scripts/run_local.py` 会自动使用该解释器，模型首次使用自动下载或读取 `HF_HOME` 缓存。
 
 > `requirements-whisper.txt` 固定 `faster-whisper==1.2.1`；可选 VAD 需要 `onnxruntime`（不装时自动关闭 VAD 重试）。
 
@@ -133,7 +133,7 @@ pip install -U yt-dlp
 
 | 配置项 | 要求 | 说明 |
 |---|---|---|
-| `CONTENT_DIGEST_PYTHON` | 可选 | 装有 `faster-whisper` 的解释器绝对路径；写在技能目录 `config.env`（或 `CONTENT_DIGEST_CONFIG` 指向的文件）或真实环境变量中（环境变量优先）；`run_local.py` 与 `setup_check.py` 都会读取 |
+| `CONTENT_DIGEST_PYTHON` | 可选 | 装有 `faster-whisper` 的解释器绝对路径；写在技能目录 `config.env`（或 `CONTENT_DIGEST_CONFIG` 指向的文件）或真实环境变量中（环境变量优先）；不设时 `setup_check.py` 首次运行会自动探测并写入 `<技能目录>/config.env`（`--init` 强制刷新，`--no-init` 只检查）；`run_local.py` 与 `setup_check.py` 都会读取 |
 | `CONTENT_DIGEST_FFMPEG_DIR` | 可选 | `ffmpeg` / `ffprobe` 不在 `PATH` 时指定其所在目录 |
 | `HTTPS_PROXY` / `HTTP_PROXY` | 可选 | 访问 B站 / 小红书 / 雪球受限时由运行环境提供，`yt-dlp` 与脚本均读取 |
 | `HF_ENDPOINT` / `HF_HOME` | 可选 | 模型镜像与缓存目录，由使用方设置（不内置镜像）；已缓存时自动离线加载 |
@@ -242,7 +242,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 ├── SKILL.md                     # 技能定义与工作流（name: content-digest）
 ├── README.md / README_EN.md     # 中文 / 英文说明
 ├── LICENSE                      # MIT
-├── config.example.env           # 配置模板（复制为 config.env 后生效；全部可留空）
+├── config.example.env           # 配置模板（首次运行 setup_check.py 会自动生成 config.env 并写入解释器路径；其余项可复制后手工填写）
 ├── requirements-whisper.txt     # 本地转写依赖清单（faster-whisper==1.2.1）
 ├── references/
 │   ├── note_template.md         # 内容知识笔记写作规范：模板 / 分类 / 字数上限 / 验收要求
@@ -252,7 +252,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── work_framework.md        # 作品十六维拆解框架
 │   └── work_guides.md           # 类型语境、媒介抽样 / 影视转译、证据与原创边界
 ├── scripts/
-│   ├── setup_check.py           # 依赖与能力检查
+│   ├── setup_check.py           # 依赖与能力检查（首次运行自动探测解释器并写入 config.env）
 │   ├── download.py              # 字幕 / 音频 / 视频（B站视频用 yt-dlp）+ 图文分发（B站图文 / 小红书 / 雪球）
 │   ├── xhs_note.py              # 小红书笔记：图文正文 + 图片 / 视频元信息 + 音视频直连下载（纯标准库）
 │   ├── bili_note.py             # B站图文抓取：专栏 / 图文动态正文、元信息、图片（纯标准库）
@@ -277,7 +277,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 
 - **命名统一**：`SKILL.md` 的 `name: content-digest`、`CONTENT_DIGEST_*` 环境变量、默认目录 `.content-digest/` 与安装目录同名（仓库名 `content-digest-skill`）
 - **只使用相对路径**：脚本与文档按技能目录相对引用（`scripts/...`、`references/...`），无 agent 特定占位符
-- **本地转写启动**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON`（真实环境变量或 `config.env`）→ 当前解释器 → `PATH` 上的 `python3` / `python`
+- **本地转写启动**：`run_local.py` 依次探测 `CONTENT_DIGEST_PYTHON`（真实环境变量或 `config.env`）→ 当前解释器 → `PATH` 上的 `python3` / `python` → 常见 venv 目录（`~/venvs/*` 等）；首次运行 `setup_check.py` 会把探测到的解释器路径自动写入 `config.env`
 - **依赖最小**：B站图文、小红书、雪球抓取与 B站链接展开只用标准库（`urllib` 解析 `__INITIAL_STATE__` / `SNOWMAN_STATUS`、调接口、下图片）；抽帧 MAE 为纯 Python，不用 numpy
 - **环境自决**：`ffmpeg` 位置、模型镜像与代理只由标准环境变量决定（`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`）
 

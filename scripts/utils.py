@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -25,6 +26,9 @@ CONFIG_FILE_ENV = "CONTENT_DIGEST_CONFIG"
 DEFAULT_CONFIG_FILENAME = "config.env"
 SKILL_ROOT = Path(__file__).resolve().parents[1]
 _LOADED_CONFIG_FILE = None
+
+# 装有 faster-whisper 的 Python 解释器（config.env 或环境变量；首次安装自动探测后写入）
+PYTHON_CONFIG_KEY = "CONTENT_DIGEST_PYTHON"
 
 
 def _strip_env_quotes(value: str) -> str:
@@ -55,18 +59,81 @@ def read_env_file(path) -> dict:
     return data
 
 
-def resolve_config_file(explicit=None, skill_root=None):
-    """返回生效的配置文件路径；不存在返回 None。
+def config_target_path(explicit=None, skill_root=None) -> Path:
+    """返回要读写的配置文件路径（不要求文件已存在）。
 
     优先 explicit / 环境变量 CONTENT_DIGEST_CONFIG；否则用 <技能目录>/config.env。
     """
     candidate = (explicit or os.environ.get(CONFIG_FILE_ENV) or "").strip()
     if candidate:
-        path = Path(candidate).expanduser()
-        return str(path) if path.is_file() else None
+        return Path(candidate).expanduser()
     root = Path(skill_root) if skill_root else SKILL_ROOT
-    path = root / DEFAULT_CONFIG_FILENAME
+    return root / DEFAULT_CONFIG_FILENAME
+
+
+def resolve_config_file(explicit=None, skill_root=None):
+    """返回生效的配置文件路径；不存在返回 None。"""
+    path = config_target_path(explicit, skill_root)
     return str(path) if path.is_file() else None
+
+
+def _format_env_value(value: str) -> str:
+    value = str(value)
+    if any(ch in value for ch in (" ", "\t", "#", '"', "'")):
+        return '"' + value + '"'
+    return value
+
+
+def write_config_value(key: str, value: str, explicit=None, skill_root=None):
+    """把 key=value 写入配置文件，保留其它行与注释。返回 (path, action)。
+
+    action: created（新建文件）/ updated（替换已有键）/ appended（追加键）/ unchanged（已有相同值）。
+    """
+    path = config_target_path(explicit, skill_root)
+    created = not path.is_file()
+    lines = []
+    if not created:
+        try:
+            lines = path.read_text(encoding="utf-8-sig", errors="ignore").splitlines()
+        except OSError:
+            lines = []
+    assignment = "{0}={1}".format(key, _format_env_value(value))
+    pattern = re.compile(r"^\s*(?:export\s+)?" + re.escape(key) + r"\s*=(.*)$")
+    output, replaced, unchanged = [], False, False
+    for line in lines:
+        match = None if line.lstrip().startswith("#") else pattern.match(line)
+        if match:
+            if replaced:
+                continue  # 合并重复键
+            if _strip_env_quotes(match.group(1)) == value:
+                output.append(line)
+                unchanged = True
+            else:
+                output.append(assignment)
+            replaced = True
+        else:
+            output.append(line)
+    if not replaced:
+        if created:
+            output = [
+                "# content-digest 配置文件（首次运行 setup_check.py 自动生成，可手工编辑）",
+                "# 其余可选项见 config.example.env；同名环境变量优先于本文件",
+                "",
+            ]
+        output.append(assignment)
+    if unchanged and not created:
+        return str(path), "unchanged"
+    text = "\n".join(output).rstrip("\n") + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    if created:
+        action = "created"
+    elif replaced:
+        action = "updated"
+    else:
+        action = "appended"
+    return str(path), action
 
 
 def load_config_file(explicit=None, skill_root=None):
@@ -115,6 +182,137 @@ def ensure_ffmpeg_on_path() -> bool:
 
 
 ensure_ffmpeg_on_path()
+
+
+def probe_faster_whisper(python_exe: str) -> str:
+    """返回该解释器的 faster-whisper 版本号；不能 import 时返回空串。"""
+    code = ("import faster_whisper, importlib.metadata as m\n"
+            "try:\n"
+            "    print(m.version('faster-whisper'))\n"
+            "except Exception:\n"
+            "    print(getattr(faster_whisper, '__version__', '') or 'unknown')")
+    try:
+        result = subprocess.run([python_exe, "-c", code],
+                                capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=30)
+        if result.returncode == 0 and (result.stdout or "").strip():
+            return (result.stdout or "").strip().splitlines()[-1].strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def _venv_python_in(prefix) -> str:
+    """venv / conda 前缀目录里的解释器路径；不存在返回空串。"""
+    prefix = Path(prefix)
+    if os.name == "nt":
+        names = ("Scripts/python.exe", "Scripts/python3.exe")
+    else:
+        names = ("bin/python3", "bin/python")
+    for name in names:
+        candidate = prefix / name
+        if candidate.is_file():
+            return str(candidate)
+    return ""
+
+
+def _windows_venv_roots():
+    """Windows 除用户目录外的常见 venv 根目录（如 C:/venvs、D:/venvs），只扫固定磁盘。"""
+    if os.name != "nt":
+        return []
+    drives = []
+    lister = getattr(os, "listdrives", None)
+    if callable(lister):
+        try:
+            drives = [str(d) for d in lister()]
+        except OSError:
+            drives = []
+    if not drives:
+        try:
+            import ctypes
+            mask = int(ctypes.windll.kernel32.GetLogicalDrives())
+            for index, letter in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ"):
+                if not mask & (1 << index):
+                    continue
+                drive = letter + ":\\"
+                # GetDriveTypeW: 3 = DRIVE_FIXED，跳过光驱 / 可移动盘避免卡顿
+                if ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(drive)) == 3:
+                    drives.append(drive)
+        except Exception:  # noqa: BLE001
+            drives = []
+    roots = []
+    for drive in drives:
+        if drive and drive[-1] not in "\\/":
+            drive += "/"
+        roots.append(Path(drive) / "venvs")
+    return roots
+
+
+def whisper_python_candidates(home=None):
+    """按优先级给出可能装有 faster-whisper 的解释器（去重，不校验是否可用）。
+
+    顺序：CONTENT_DIGEST_PYTHON（环境变量或 config.env）→ 当前解释器 →
+    PATH 上的 python3 / python → 激活的 venv / conda → 常见 venv 目录
+    （~/venvs/*、~/.venvs/*、~/.virtualenvs/*；Windows 另有 <盘符>:/venvs/*）。
+    """
+    candidates = []
+    seen = set()
+
+    def add(path):
+        if not path:
+            return
+        try:
+            text = os.path.expanduser(os.fspath(path)).strip()
+        except TypeError:
+            return
+        if not text:
+            return
+        key = os.path.normcase(text)
+        if key in seen:
+            return
+        seen.add(key)
+        candidates.append(text)
+
+    add(os.environ.get(PYTHON_CONFIG_KEY))
+    add(sys.executable)
+    for name in ("python3", "python"):
+        add(shutil.which(name))
+    for env_name in ("VIRTUAL_ENV", "CONDA_PREFIX"):
+        prefix = (os.environ.get(env_name) or "").strip()
+        if prefix:
+            add(_venv_python_in(prefix))
+
+    base_home = Path(home) if home else Path.home()
+    roots = [base_home / "venvs", base_home / ".venvs", base_home / ".virtualenvs"]
+    roots.extend(_windows_venv_roots())
+    scanned = 0
+    for root in roots:
+        try:
+            if not root.is_dir():
+                continue
+            children = sorted(root.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            if scanned >= 12:
+                break
+            if not child.is_dir():
+                continue
+            exe = _venv_python_in(child)
+            if exe:
+                add(exe)
+                scanned += 1
+    return candidates
+
+
+def find_whisper_python(home=None):
+    """探测顺序同 whisper_python_candidates，返回第一个可用的 (python, version)；找不到返回 (None, "")。"""
+    for candidate in whisper_python_candidates(home=home):
+        if candidate and Path(candidate).is_file():
+            version = probe_faster_whisper(candidate)
+            if version:
+                return candidate, version
+    return None, ""
 
 
 def detect_video_platform(url: str) -> str:

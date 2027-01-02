@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""依赖检查：区分"缺了做不了"与"缺了少一条能力"。"""
+"""依赖检查：区分"缺了做不了"与"缺了少一条能力"。
 
+首次运行（首次安装后）会自动探测装有 faster-whisper 的 Python 解释器，
+并把其绝对路径写入配置文件（默认 <技能目录>/config.env）的 CONTENT_DIGEST_PYTHON。
+已有有效配置不覆盖；--init 强制重新探测写入，--no-init 只检查不写。
+"""
+
+import argparse
 import json
 import os
 import platform
@@ -12,10 +18,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from utils import (  # noqa: E402
+    PYTHON_CONFIG_KEY,
     config_info,
+    config_target_path,
     ensure_ffmpeg_on_path,
+    find_whisper_python,
     load_config_file,
     loaded_config_file,
+    probe_faster_whisper,
+    read_env_file,
+    write_config_value,
 )
 
 ensure_ffmpeg_on_path()
@@ -53,21 +65,6 @@ def detect_pdf_backend():
     return ""
 
 
-def probe_faster_whisper(python_exe: str) -> str:
-    """返回该解释器的 faster-whisper 版本号；不能 import 时返回空串。"""
-    code = ("import faster_whisper, importlib.metadata as m; "
-            "print(m.version('faster-whisper'))")
-    try:
-        result = subprocess.run([python_exe, "-c", code],
-                                capture_output=True, text=True, encoding="utf-8",
-                                errors="replace", timeout=30)
-        if result.returncode == 0 and (result.stdout or "").strip():
-            return (result.stdout or "").strip().splitlines()[-1].strip()
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return ""
-
-
 def current_faster_whisper_version() -> str:
     """当前解释器里 faster-whisper 的版本号；取不到返回空串。"""
     try:
@@ -82,23 +79,19 @@ def current_faster_whisper_version() -> str:
 
 
 def find_local_whisper_python():
-    """找装有 faster-whisper 的解释器（探测顺序与 scripts/run_local.py 一致），返回 (python, version)。"""
-    candidates = []
+    """兼容旧调用：找装有 faster-whisper 的解释器，返回 (python, version)。"""
+    return find_whisper_python()
 
-    def add(path):
-        if path and path not in candidates:
-            candidates.append(path)
 
-    add(os.environ.get("CONTENT_DIGEST_PYTHON"))
-    add(sys.executable)
-    for name in ("python3", "python"):
-        add(shutil.which(name))
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            version = probe_faster_whisper(candidate)
-            if version:
-                return candidate, version
-    return None, ""
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="content-digest 依赖与能力检查；首次运行自动探测装有 faster-whisper 的解释器并写入 config.env")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--init", action="store_true",
+                       help="强制重新探测并写入 CONTENT_DIGEST_PYTHON（覆盖已有值）")
+    group.add_argument("--no-init", action="store_true",
+                       help="只检查，不写配置文件")
+    return parser.parse_args(argv)
 
 
 def install_hint(key: str) -> str:
@@ -109,7 +102,7 @@ def install_hint(key: str) -> str:
         return "安装 ffmpeg/ffprobe 并加入 PATH，或设置 CONTENT_DIGEST_FFMPEG_DIR 指向其所在目录"
     if key == "faster_whisper":
         return ("在独立 venv 中执行 pip install -r requirements-whisper.txt（固定 faster-whisper==1.2.1），"
-                "并在 config.env 中设置 CONTENT_DIGEST_PYTHON")
+                "然后重新运行 setup_check.py（会自动探测解释器并把路径写入 config.env 的 CONTENT_DIGEST_PYTHON）")
     if key == "whisper":
         return "pip install openai-whisper  （需系统 ffmpeg，包体较大）"
     if key == "notes_pdf":
@@ -117,24 +110,65 @@ def install_hint(key: str) -> str:
     return ""
 
 
-def main():
+def main(argv=None):
+    args = parse_args(argv)
     system = platform.system()
     yt_dlp = check_command("yt-dlp", "--version")
     ffmpeg = check_command("ffmpeg", "-version")
     ffprobe = check_command("ffprobe", "-version")
     pdf_backend = detect_pdf_backend()
 
+    real_env_python = (os.environ.get(PYTHON_CONFIG_KEY) or "").strip()
     load_config_file()
     config_file = loaded_config_file()
+    target_file = config_target_path()
+    configured = ""
+    if target_file.is_file():
+        configured = (read_env_file(target_file).get(PYTHON_CONFIG_KEY) or "").strip()
+
     modules = {name: check_module(name)
                for name in ("faster_whisper", "whisper")}
-    venv_python, venv_version = None, ""
-    faster_whisper_version = ""
+    found_python, found_version = None, ""
     if modules["faster_whisper"]:
-        faster_whisper_version = current_faster_whisper_version()
-    elif not modules["whisper"]:
-        venv_python, venv_version = find_local_whisper_python()
-        faster_whisper_version = venv_version
+        found_python = sys.executable
+        found_version = current_faster_whisper_version() or probe_faster_whisper(sys.executable)
+    else:
+        found_python, found_version = find_whisper_python()
+    faster_whisper_version = found_version or ""
+
+    warnings = []
+    if real_env_python and (not found_python
+                            or os.path.normcase(real_env_python) != os.path.normcase(found_python)):
+        if probe_faster_whisper(real_env_python) == "":
+            warnings.append("环境变量 {0}={1} 指向的解释器不可用（未找到 faster-whisper）".format(
+                PYTHON_CONFIG_KEY, real_env_python))
+
+    # 首次安装：探测到可用解释器但配置文件还没有有效设置时，自动写入 CONTENT_DIGEST_PYTHON
+    config_init = {"written": False, "action": None, "file": None, "value": None, "error": None}
+    if found_python and not args.no_init:
+        configured_ok = bool(configured) and bool(probe_faster_whisper(os.path.expanduser(configured)))
+        if args.init or not configured_ok:
+            try:
+                value = Path(found_python).expanduser().resolve().as_posix()
+            except OSError:
+                value = found_python
+            try:
+                init_path, action = write_config_value(PYTHON_CONFIG_KEY, value,
+                                                      explicit=str(target_file))
+            except OSError as exc:
+                config_init["error"] = str(exc)
+            else:
+                config_init.update({
+                    "written": action != "unchanged",
+                    "action": action,
+                    "file": init_path,
+                    "value": value,
+                })
+                if action != "unchanged":
+                    if not real_env_python:
+                        os.environ.pop(PYTHON_CONFIG_KEY, None)
+                    load_config_file()
+                    config_file = loaded_config_file()
 
     missing_required, degraded, hints = [], [], []
 
@@ -142,6 +176,15 @@ def main():
     print("系统: {0} / Python {1}".format(system, platform.python_version()))
     if config_file:
         print("配置文件: {0}".format(config_file))
+    if config_init["written"]:
+        print("[INIT]    已写入配置文件 {0}（{1}）: {2}={3}".format(
+            config_init["file"], config_init["action"], PYTHON_CONFIG_KEY, config_init["value"]))
+    elif config_init["action"] == "unchanged":
+        print("[INIT]    {0} 已是最新探测到的解释器，未改动".format(config_init["file"]))
+    elif config_init["error"]:
+        print("[WARN]    写配置文件失败: {0}".format(config_init["error"]))
+    for warning in warnings:
+        print("[WARN]    " + warning)
     print()
 
     if yt_dlp["installed"]:
@@ -165,12 +208,12 @@ def main():
 
     print()
     if modules["faster_whisper"]:
-        print("[OK]      faster-whisper {0}  本地转写可用".format(faster_whisper_version or ""))
+        print("[OK]      faster-whisper {0}  本地转写可用（当前解释器）".format(faster_whisper_version or ""))
+    elif found_python:
+        print("[OK]      本地转写   faster-whisper {0} 可用（经 run_local.py，{1}）".format(
+            faster_whisper_version or "?", found_python))
     elif modules["whisper"]:
         print("[OK]      openai-whisper  本地转写可用（需 ffmpeg）")
-    elif venv_python:
-        print("[OK]      本地转写   faster-whisper {0} 可用（经 run_local.py，{1}）".format(
-            venv_version or "?", venv_python))
     else:
         print("[DEGRADED] 本地转写  未安装 faster-whisper / openai-whisper")
         degraded.append("local_whisper")
@@ -195,8 +238,10 @@ def main():
         "python_modules": modules,
         "config_file": config_file,
         "config": config_info(),
-        "local_whisper_python": venv_python,
+        "config_init": config_init,
+        "local_whisper_python": found_python,
         "local_whisper_version": faster_whisper_version or None,
+        "warnings": warnings,
         "missing_required": missing_required,
         "degraded": sorted(set(degraded)),
         "capabilities": {
@@ -207,7 +252,7 @@ def main():
             "xueqiu_note": True,
             "bilibili_links": True,
             "audio_transcribe_local": bool(
-                yt_dlp["installed"] and (modules["faster_whisper"] or modules["whisper"] or venv_python)),
+                yt_dlp["installed"] and (modules["faster_whisper"] or modules["whisper"] or found_python)),
             "srt_conversion": bool(ffmpeg["installed"]),
             "frame_extraction": bool(ffmpeg["installed"] and ffprobe["installed"]),
             "notes_ingest": True,

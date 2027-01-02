@@ -265,6 +265,9 @@ def test_setup_check():
         and isinstance(payload.get("missing_required"), list)
         and "config_file" in payload and isinstance(payload.get("config"), dict)
         and "local_whisper_version" in payload
+        and isinstance(payload.get("config_init"), dict)
+        and "written" in payload["config_init"]
+        and isinstance(payload.get("warnings"), list)
     )
     check(
         "setup_check 输出可解析 JSON 且含能力矩阵（不含 API 转写）",
@@ -276,7 +279,7 @@ def test_setup_check():
 def test_cli_help():
     scripts = ["download.py", "transcribe.py", "extract_subtitles.py", "extract_frames.py",
                "xhs_note.py", "bili_note.py", "xueqiu_note.py", "expand_links.py",
-               "batch_prepare.py", "login_check.py", "ingest_notes.py"]
+               "batch_prepare.py", "login_check.py", "ingest_notes.py", "setup_check.py"]
     bad = []
     for name in scripts:
         proc = run([sys.executable, SCRIPTS / name, "--help"])
@@ -410,20 +413,154 @@ def test_whisper_config():
         "first={0} second={1} third={2}".format(first, second, third),
     )
 
+    readme_en = (ROOT / "README_EN.md").read_text(encoding="utf-8")
+    platform_notes = (ROOT / "references" / "platform_notes.md").read_text(encoding="utf-8")
     docs_ok = (
         req.is_file() and "faster-whisper==1.2.1" in req_text
+        and "setup_check.py" in req_text and "自动探测" in req_text
         and "config.env" in example and "CONTENT_DIGEST_PYTHON=" in example
-        and "requirements-whisper.txt" in example
+        and "requirements-whisper.txt" in example and "setup_check.py" in example
         and "config.env" in skill_text and "requirements-whisper.txt" in skill_text
         and "local_whisper_version" in skill_text and "CONTENT_DIGEST_CONFIG" in skill_text
+        and "config_init" in skill_text and "--init" in skill_text and "--no-init" in skill_text
         and "config.env" in readme and "requirements-whisper.txt" in readme
+        and "config_init" in readme and "config_init" in readme_en
+        and "--init" in readme and "--init" in readme_en
+        and "config_init" in platform_notes
         and "config.env" in gitignore
     )
     check(
-        "Whisper 安装与配置齐全：requirements-whisper.txt 固定 1.2.1；config.example.env / SKILL / README 说明 config.env 指定解释器",
+        "Whisper 安装与配置齐全：requirements-whisper.txt 固定 1.2.1；config.example.env / SKILL / README 说明 config.env 指定解释器与首次自动写入",
         docs_ok,
         "requirements={0}".format(bool(req_text)),
     )
+
+
+def _whisper_stub_dir(tmp):
+    """构造只含 faster_whisper 桩模块 + dist-info 的目录：放进 PYTHONPATH 即视为该解释器装了 faster-whisper。"""
+    stub = tmp / "stub"
+    stub.mkdir(parents=True, exist_ok=True)
+    (stub / "faster_whisper.py").write_text("__version__ = '1.2.1'\n", encoding="utf-8")
+    dist = stub / "faster_whisper-1.2.1.dist-info"
+    dist.mkdir(exist_ok=True)
+    (dist / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: faster-whisper\nVersion: 1.2.1\n", encoding="utf-8")
+    return stub
+
+
+def test_config_init():
+    """首次安装自动探测解释器并写入 config.env；write_config_value 保留其它配置；--init / --no-init 行为。"""
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        import utils
+    finally:
+        sys.path.pop(0)
+
+    def norm(path):
+        return os.path.normcase(os.path.abspath(str(path)))
+
+    with tempfile.TemporaryDirectory(prefix="content-digest_init_") as tmp:
+        tmp = Path(tmp)
+        # 1) write_config_value：新建 / 更新 / 相同值 / 追加 / 含空格路径，保留注释与其它键
+        cfg = tmp / "nested" / "config.env"
+        p1, a1 = utils.write_config_value("CONTENT_DIGEST_PYTHON", "/opt/whisper/bin/python",
+                                          explicit=str(cfg))
+        created_ok = (a1 == "created" and Path(p1) == cfg and cfg.is_file()
+                      and utils.read_env_file(cfg).get("CONTENT_DIGEST_PYTHON") == "/opt/whisper/bin/python")
+        cfg.write_text("# 注释\nCONTENT_DIGEST_PYTHON=/old/python\nHTTPS_PROXY=http://127.0.0.1:7890\n",
+                       encoding="utf-8")
+        _, a2 = utils.write_config_value("CONTENT_DIGEST_PYTHON", "/new/python", explicit=str(cfg))
+        text2 = cfg.read_text(encoding="utf-8")
+        updated_ok = (a2 == "updated" and "# 注释" in text2
+                      and "HTTPS_PROXY=http://127.0.0.1:7890" in text2
+                      and utils.read_env_file(cfg).get("CONTENT_DIGEST_PYTHON") == "/new/python"
+                      and "/old/python" not in text2)
+        mtime_before = cfg.stat().st_mtime_ns
+        _, a3 = utils.write_config_value("CONTENT_DIGEST_PYTHON", "/new/python", explicit=str(cfg))
+        unchanged_ok = a3 == "unchanged" and cfg.stat().st_mtime_ns == mtime_before
+        cfg3 = tmp / "append.env"
+        cfg3.write_text("HTTP_PROXY=http://127.0.0.1:7890\n", encoding="utf-8")
+        _, a4 = utils.write_config_value("CONTENT_DIGEST_PYTHON", "C:/Program Files/whisper/python.exe",
+                                         explicit=str(cfg3))
+        appended_ok = (a4 == "appended"
+                       and "HTTP_PROXY=http://127.0.0.1:7890" in cfg3.read_text(encoding="utf-8")
+                       and utils.read_env_file(cfg3).get("CONTENT_DIGEST_PYTHON")
+                       == "C:/Program Files/whisper/python.exe")
+        check(
+            "write_config_value：新建 / 更新 / 相同值 / 追加 / 含空格路径，保留注释与其它配置",
+            created_ok and updated_ok and unchanged_ok and appended_ok,
+            "actions={0},{1},{2},{3}".format(a1, a2, a3, a4),
+        )
+
+        # 2) 候选解释器：含当前解释器与 ~/venvs/* 下的解释器
+        fake_home = tmp / "home"
+        venv_exe = fake_home / "venvs" / "whisper" / (
+            "Scripts/python.exe" if os.name == "nt" else "bin/python")
+        venv_exe.parent.mkdir(parents=True)
+        venv_exe.write_text("", encoding="utf-8")
+        candidates = utils.whisper_python_candidates(home=fake_home)
+        cand_norm = [norm(c) for c in candidates]
+        check(
+            "whisper_python_candidates：含当前解释器与 ~/venvs/* 解释器",
+            norm(sys.executable) in cand_norm and norm(venv_exe) in cand_norm,
+            "candidates={0}".format(len(candidates)),
+        )
+
+        # 3) 端到端：首次运行 setup_check.py 自动探测并写入 config.env；二次运行不覆盖；--no-init 不写；失效路径自动更新
+        stub = _whisper_stub_dir(tmp)
+        expected = Path(sys.executable).resolve().as_posix()
+        auto_cfg = tmp / "auto.env"
+        env = dict(CHILD_ENV, PYTHONPATH=str(stub), CONTENT_DIGEST_CONFIG=str(auto_cfg))
+        env.pop("CONTENT_DIGEST_PYTHON", None)
+        cmd = [sys.executable, str(SCRIPTS / "setup_check.py")]
+
+        def run_check(extra=None, run_env=None):
+            proc = subprocess.run(cmd + list(extra or []), capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=120,
+                                  env=run_env or env)
+            return proc, parse_json_stdout(proc.stdout)
+
+        _, first = run_check()
+        stored = utils.read_env_file(auto_cfg).get("CONTENT_DIGEST_PYTHON") if auto_cfg.is_file() else ""
+        first_ok = (
+            auto_cfg.is_file() and stored == expected
+            and first.get("config_init", {}).get("written") is True
+            and first["config_init"].get("action") == "created"
+            and first["config_init"].get("file") == str(auto_cfg)
+            and first.get("config_file") == str(auto_cfg)
+            and norm(first.get("local_whisper_python")) == norm(sys.executable)
+            and first.get("local_whisper_version") == "1.2.1"
+        )
+        text_before = auto_cfg.read_text(encoding="utf-8")
+        _, second = run_check()
+        second_ok = (
+            second.get("config_init", {}).get("written") is False
+            and second.get("config_init", {}).get("action") is None
+            and second.get("config_init", {}).get("file") is None
+            and auto_cfg.read_text(encoding="utf-8") == text_before
+        )
+        noinit_cfg = tmp / "noinit.env"
+        env_noinit = dict(env, CONTENT_DIGEST_CONFIG=str(noinit_cfg))
+        _, third = run_check(["--no-init"], env_noinit)
+        noinit_ok = (
+            not noinit_cfg.exists()
+            and third.get("config_init", {}).get("written") is False
+            and third.get("config_init", {}).get("action") is None
+        )
+        stale_cfg = tmp / "stale.env"
+        stale_cfg.write_text("CONTENT_DIGEST_PYTHON=/no/such/python\n", encoding="utf-8")
+        env_stale = dict(env, CONTENT_DIGEST_CONFIG=str(stale_cfg))
+        _, fourth = run_check(None, env_stale)
+        stale_ok = (
+            utils.read_env_file(stale_cfg).get("CONTENT_DIGEST_PYTHON") == expected
+            and fourth.get("config_init", {}).get("action") == "updated"
+            and fourth.get("config_init", {}).get("written") is True
+        )
+        check(
+            "首次运行 setup_check 自动探测并写入 config.env；已有有效配置不覆盖；--no-init 不写；失效路径自动更新",
+            first_ok and second_ok and noinit_ok and stale_ok,
+            "first={0} second={1} noinit={2} stale={3}".format(first_ok, second_ok, noinit_ok, stale_ok),
+        )
 
 
 def test_note_template():
@@ -2826,7 +2963,8 @@ def main():
     print("content-digest 冒烟测试 @ " + str(ROOT))
     print("=" * 60)
     for test in (test_structure, test_scripts_compile, test_utils, test_extract_subtitles,
-                 test_setup_check, test_whisper_config, test_cli_help, test_local_transcribe_only,
+                 test_setup_check, test_whisper_config, test_config_init, test_cli_help,
+                 test_local_transcribe_only,
                  test_no_online_transcribe_api, test_no_youtube_residue, test_note_template,
                  test_xhs_note, test_xhs_video, test_bili_note, test_xueqiu_note,
                  test_work_notes, test_download_commands_and_cookies, test_expand_links,

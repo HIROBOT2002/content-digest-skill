@@ -44,7 +44,7 @@ content-digest 产出两类互不替代的笔记，按**笔记模板**分流：*
 - 作品灵感笔记底稿：当前工作目录下的 `outputs/<work_id>_<作品名>/`（用户指定目录时以用户为准），不要写到技能目录里；`work_id` 沿用 `W-YYYYMMDD-NNN`。
 - 依赖：B站视频需要 `yt-dlp`；`ffmpeg` / `ffprobe` 推荐（抽音频、抽帧、小红书视频抽音频、字幕转 srt），缺失时按「降级矩阵」处理，不要卡住整个流程；语音转写**只支持本地** `faster-whisper`（备选 `openai-whisper`），不需要任何 API key。B站图文（`bili_note.py`）、小红书图文 / 视频（`xhs_note.py`）、雪球图文（`xueqiu_note.py`）抓取与 B站聚合链接展开（`expand_links.py`）只用 Python 标准库（`--cookies-from-browser` 会借用 `yt-dlp` 导出浏览器 cookies）；小红书视频抽音频用 `ffmpeg`，缺 ffmpeg 时保留完整媒体流为 `.m4a` 供转写；批量准备 `batch_prepare.py` 也只用标准库线程池，内部并发调用 `download.py` / `extract_subtitles.py`。
 - 可选配置（全部可留空）：复制 `config.example.env` 为技能目录下的 `config.env`（已被 `.gitignore` 忽略，不要提交），脚本启动时自动读取；已存在的同名环境变量优先于 `config.env`；也可用 `CONTENT_DIGEST_CONFIG` 指向其它配置文件。
-  - `CONTENT_DIGEST_PYTHON`：装有 `faster-whisper` 的 Python 解释器绝对路径（写在 `config.env` 或环境变量；不设则自动探测）。
+  - `CONTENT_DIGEST_PYTHON`：装有 `faster-whisper` 的 Python 解释器绝对路径（写在 `config.env` 或环境变量；不设则自动探测）。首次运行 `setup_check.py` 探测到可用解释器时，会自动把路径写入 `<技能目录>/config.env`（文件不存在则创建），无需手工编辑。
   - `CONTENT_DIGEST_FFMPEG_DIR`：`ffmpeg` / `ffprobe` 所在目录（不设则要求已在 `PATH`）。
   - `HF_ENDPOINT` / `HF_HOME`：HuggingFace 镜像与模型缓存目录（网络受限时由使用方自行设置）。
   - `HTTPS_PROXY` / `HTTP_PROXY`：访问 B站 / 小红书 / 雪球等站点所需的代理（yt-dlp 与脚本均会读取）。
@@ -73,11 +73,15 @@ python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx
 python scripts/setup_check.py
 ```
 
-输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）、`capabilities`（能力矩阵，含 `bilibili_note`、`xiaohongshu_note`、`xiaohongshu_video`、`xueqiu_note`、`bilibili_links`、`notes_ingest`、`notes_pdf`）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的独立解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。缺项时先告诉用户缺什么、怎么装，再决定是否继续：
+输出末尾是 JSON：`missing_required`（缺了就做不了）、`degraded`（缺了只是少一条能力）、`capabilities`（能力矩阵，含 `bilibili_note`、`xiaohongshu_note`、`xiaohongshu_video`、`xueqiu_note`、`bilibili_links`、`notes_ingest`、`notes_pdf`）、`config_init`（自动配置结果：`written` / `action` / `file` / `value`）。`local_whisper_python` 非空表示已找到装有 `faster-whisper` 的解释器，转写直接用步骤 4 的 `run_local.py`，不用再让用户安装。
+
+- **首次安装自动写配置**：探测到可用解释器且配置文件还没有有效的 `CONTENT_DIGEST_PYTHON` 时，`setup_check.py` 自动把解释器的绝对路径写入 `config.env`（输出 `[INIT]`，JSON `config_init.written: true`），首次安装不必手工编辑配置；已有有效配置不覆盖，指向失效路径会自动更新；`--init` 强制重新探测写入，`--no-init` 只检查不写。探测顺序：`CONTENT_DIGEST_PYTHON`（环境变量或 `config.env`）→ 当前解释器 → `PATH` 上的 `python3` / `python` → 激活的 venv / conda → 常见 venv 目录（`~/venvs/*`、`~/.venvs/*`、`~/.virtualenvs/*`，Windows 另有 `<盘符>:/venvs/*`）。
+
+缺项时先告诉用户缺什么、怎么装，再决定是否继续：
 
 - `yt-dlp`：`pip install -U yt-dlp`（或系统包管理器 / 可执行文件）。
 - `ffmpeg` / `ffprobe`：用系统包管理器安装，或下载静态包并把可执行文件目录加入 `PATH`（或设置 `CONTENT_DIGEST_FFMPEG_DIR`）。
-- 本地转写：`pip install faster-whisper`（推荐）；备选 `pip install openai-whisper`（需系统 ffmpeg）。转写只用本地模型，不需要任何 API key。
+- 本地转写：`pip install faster-whisper`（推荐；建议按下方「本地 Whisper 安装与配置」装进独立 venv 后重跑 `setup_check.py`，会自动写入配置）；备选 `pip install openai-whisper`（需系统 ffmpeg）。转写只用本地模型，不需要任何 API key。
 
 只报当前任务真正需要的缺项：走字幕路线缺 `ffmpeg` 不影响完成总结；B站图文、小红书图文、雪球图文只需要 Python（标准库），不依赖 `yt-dlp` / `ffmpeg`；小红书视频不需要 `yt-dlp`（抽音频用 `ffmpeg`，缺失时降级保留媒体流）。
 
@@ -179,13 +183,13 @@ python3 -m venv ~/venvs/whisper
 ~/venvs/whisper/bin/python -m pip install -U pip
 ~/venvs/whisper/bin/python -m pip install -r requirements-whisper.txt
 
-# Windows（PowerShell / cmd）
-python -m venv D:\venvs\whisper
-D:\venvs\whisper\Scripts\python.exe -m pip install -U pip
-D:\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt
+# Windows（cmd；PowerShell 用 $env:USERPROFILE 代替 %USERPROFILE%）
+python -m venv %USERPROFILE%\venvs\whisper
+%USERPROFILE%\venvs\whisper\Scripts\python.exe -m pip install -U pip
+%USERPROFILE%\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt
 ```
 
-在技能目录复制 `config.example.env` 为 `config.env`，把解释器绝对路径写入 `CONTENT_DIGEST_PYTHON`：
+装好后运行 `python scripts/setup_check.py`：脚本会自动探测装有 `faster-whisper` 的解释器（`CONTENT_DIGEST_PYTHON` → 当前解释器 → `PATH` 上的 `python3` / `python` → 激活的 venv / conda → `~/venvs/*`、`~/.venvs/*`、`~/.virtualenvs/*`，Windows 另有 `<盘符>:/venvs/*`，如 `D:/venvs/whisper`），并把绝对路径写入 `<技能目录>/config.env` 的 `CONTENT_DIGEST_PYTHON`（首次运行输出 `[INIT]`，JSON `config_init.written: true`）。也可手工配置：复制 `config.example.env` 为 `config.env` 后编辑：
 
 ```dotenv
 # Linux / macOS
@@ -195,13 +199,14 @@ CONTENT_DIGEST_PYTHON=/home/you/venvs/whisper/bin/python
 ```
 
 - 脚本启动时自动读取 `<技能目录>/config.env`；同名真实环境变量优先于 `config.env`；也可用 `CONTENT_DIGEST_CONFIG=/path/to/other.env` 指定其它配置文件（模板见 `config.example.env`）。
+- 自动写入只在 `config.env` 没有有效 `CONTENT_DIGEST_PYTHON` 时发生（已有有效配置不覆盖；指向失效路径会自动更新）；`--init` 强制重新探测并覆盖，`--no-init` 只检查不写。
 - 验证：`python scripts/setup_check.py` 应显示 `local_whisper_python`、`local_whisper_version`（`1.2.1`）与 `audio_transcribe_local: true`；之后直接运行上面的 `run_local.py` 即可，无需再设置环境变量。
 - `requirements-whisper.txt` 固定 `faster-whisper==1.2.1`；脚本也兼容其它可用版本（批推理接口自动适配，失败时回落逐段）。可选 VAD 需要 `onnxruntime`，不装时自动关闭 VAD 重试，不影响转写。
 - 模型首次使用从 HuggingFace 下载，缓存在 `HF_HOME` 或 `~/.cache/huggingface`；离线机器可复制已有缓存目录，并在 `config.env` 或环境变量里设置 `HF_HOME`。
 
 - **转写只支持本地模型**：`faster-whisper`（推荐，不依赖系统 ffmpeg）或 `openai-whisper`（需系统 ffmpeg）。不需要任何 API key，也没有在线转写服务选项。
-- `run_local.py` 自动挑一个装了 `faster-whisper` 的解释器（`CONTENT_DIGEST_PYTHON`（环境变量或 `config.env`）> 当前解释器 > `PATH` 上的 `python3` / `python`）并调用 `transcribe.py`；也可以直接调用 `python scripts/transcribe.py --input-dir "$WORK" --output "$WORK/transcript.txt" --timestamps`（用当前解释器）。
-- 如果报缺依赖且 `setup_check.py` 的 `local_whisper_python` 为空，按上面的「本地 Whisper 安装与配置」安装，或在 `config.env` / `CONTENT_DIGEST_PYTHON` 指定已有解释器。
+- `run_local.py` 自动挑一个装了 `faster-whisper` 的解释器（`CONTENT_DIGEST_PYTHON`（环境变量或 `config.env`）> 当前解释器 > `PATH` 上的 `python3` / `python` > 常见 venv 目录）并调用 `transcribe.py`；也可以直接调用 `python scripts/transcribe.py --input-dir "$WORK" --output "$WORK/transcript.txt" --timestamps`（用当前解释器）。
+- 如果报缺依赖且 `setup_check.py` 的 `local_whisper_python` 为空，按上面的「本地 Whisper 安装与配置」安装后重跑 `python scripts/setup_check.py`（会自动写入 `config.env`），或手动在 `config.env` / `CONTENT_DIGEST_PYTHON` 指定已有解释器。
 - 中文内容加 `--language zh` 提升准确率。模型体积与取舍：`tiny`≈75MB（快速预览，中文质量差）、`small`≈480MB（省显存，但 CPU 速度反而慢于 turbo）、`turbo`≈1.6GB（默认，质量最好，GPU float16 约 2–3GB 显存）。赶时间用 `turbo`；显存或内存吃紧才退 `small`。
 - 模型已缓存到本地缓存目录（默认 `~/.cache/huggingface`，可用 `HF_HOME` 修改）时自动离线加载、跳过联网校验；未缓存才联网下载。网络受限时由使用方自行设置 `HF_ENDPOINT`（镜像）或代理，脚本不内置任何镜像地址。
 - **默认 `--device auto`：有可用 CUDA 就用 GPU（优先 float16，不支持时退 int8 / default），初始化或推理失败会自动回落 CPU**；要强制指定用 `--device cuda` / `--device cpu`。回落后 stderr 会打印一行提示。Windows 下脚本会自动把 pip 安装的 `nvidia/*/bin`（cublas / cudnn / cuda_nvrtc）加入 DLL 搜索路径，避免因缺 `cublas64_12.dll` 误回落 CPU。
@@ -409,7 +414,7 @@ python scripts/note_path.py --info-json "$WORK/BV1xx411c7BF_p1.info.json" --base
 | 小红书页面要登录 / 触发风控 | `--cookie "…"` 或 `--cookies <cookies.txt>` 重试；仍失败如实告知「无法抓取（需要登录 / 被风控）」 |
 | 图文笔记请求 `--audio` / `--video`（小红书图文 / B站图文 / 雪球图文） | 脚本会报「…没有音频/视频」；改用默认模式抓正文与图片 |
 | 小红书部分图片下载失败 | 输出 JSON 的 `failed_images` / `warnings` 会列出；在笔记「限制」行写「N 张中 M 张失败」，并检查是否缺关键信息 |
-| 转写报缺依赖 | 提示 `pip install faster-whisper`，或用 `CONTENT_DIGEST_PYTHON` 指定已有环境 |
+| 转写报缺依赖 | 运行 `python scripts/setup_check.py`（首次运行自动探测并写入 `config.env`），或按 `requirements-whisper.txt` 安装 faster-whisper，或手动用 `CONTENT_DIGEST_PYTHON` 指定已有环境 |
 | GPU 初始化 / 推理失败 | 自动回落 CPU 重试，无需改参数；仍失败再查 cuDNN / cuBLAS |
 | 笔记聚合时 PDF 无文本层 / 旧版 .doc 无法解析 | 如实写入「限制」或告知用户；旧版 .doc 另存为 .docx / .pdf / .md；扫描 PDF 需 OCR / 视觉读图，不编造 |
 

@@ -113,15 +113,15 @@ pip install -U yt-dlp
 
 > If `faster-whisper` fails with `open() got an unexpected keyword argument 'metadata_errors'`, a too-new PyAV is the cause; downgrade it: `pip install "av==15.1.0"`.
 
-After installing, run `python scripts/setup_check.py`.
+After installing, run `python scripts/setup_check.py` (on first run it detects the Python interpreter and writes `config.env` automatically).
 
 ### Local Whisper installation and configuration (agent-agnostic)
 
 1. Install the pinned version into a dedicated venv (independent of WorkBuddy or any agent's bundled Python):
    - Linux / macOS: `python3 -m venv ~/venvs/whisper && ~/venvs/whisper/bin/python -m pip install -r requirements-whisper.txt`
-   - Windows: `python -m venv D:\venvs\whisper`, then run `D:\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt`
-2. Copy `config.example.env` to `config.env` in the skill directory (ignored by `.gitignore`; never commit it) and set `CONTENT_DIGEST_PYTHON=<absolute path to the interpreter>` (Windows example: `D:/venvs/whisper/Scripts/python.exe`); you may also point `CONTENT_DIGEST_CONFIG` at another config file. Existing environment variables take precedence over `config.env`.
-3. Run `python scripts/setup_check.py` and confirm `local_whisper_python`, `local_whisper_version` (`1.2.1`), and `audio_transcribe_local: true`; `scripts/run_local.py` then uses that interpreter, and models are downloaded or read from the `HF_HOME` cache on first use.
+   - Windows: `python -m venv %USERPROFILE%\venvs\whisper`, then run `%USERPROFILE%\venvs\whisper\Scripts\python.exe -m pip install -r requirements-whisper.txt` (PowerShell: use `$env:USERPROFILE`)
+2. Run `python scripts/setup_check.py`: on first run it automatically detects the interpreter that has `faster-whisper` (`CONTENT_DIGEST_PYTHON` → current interpreter → `python3` / `python` on `PATH` → active venv / conda → common venv directories `~/venvs/*`, `~/.venvs/*`, `~/.virtualenvs/*`, plus `<drive>:/venvs/*` on Windows, e.g. `D:/venvs/whisper`) and writes its absolute path to `CONTENT_DIGEST_PYTHON` in `config.env` in the skill directory (the file is created if missing; an existing valid setting is never overwritten, a stale path is updated; `--init` forces re-detection and rewrite, `--no-init` only checks). You can still copy `config.example.env` to `config.env` and edit it by hand; real environment variables take precedence over `config.env`; `CONTENT_DIGEST_CONFIG` may point at another config file.
+3. Confirm `config_init` (`written` / `action` / `file` / `value`) in the output, plus `local_whisper_python`, `local_whisper_version` (`1.2.1`), and `audio_transcribe_local: true`; `scripts/run_local.py` then uses that interpreter, and models are downloaded or read from the `HF_HOME` cache on first use.
 
 > `requirements-whisper.txt` pins `faster-whisper==1.2.1`; optional VAD requires `onnxruntime` (without it, VAD is disabled and retried automatically).
 
@@ -133,7 +133,7 @@ This project ships no private configuration; see `config.example.env` for the co
 
 | Setting | Need | Notes |
 |---|---|---|
-| `CONTENT_DIGEST_PYTHON` | Optional | Absolute path to the interpreter with `faster-whisper`; set it in `config.env` in the skill directory (or a file named by `CONTENT_DIGEST_CONFIG`) or as a real environment variable (env wins); read by `run_local.py` and `setup_check.py` |
+| `CONTENT_DIGEST_PYTHON` | Optional | Absolute path to the interpreter with `faster-whisper`; set it in `config.env` in the skill directory (or a file named by `CONTENT_DIGEST_CONFIG`) or as a real environment variable (env wins); when unset, the first `setup_check.py` run detects it and writes `<skill dir>/config.env` (`--init` force refreshes, `--no-init` checks only); read by `run_local.py` and `setup_check.py` |
 | `CONTENT_DIGEST_FFMPEG_DIR` | Optional | Directory containing `ffmpeg` / `ffprobe` when they are not on `PATH` |
 | `HTTPS_PROXY` / `HTTP_PROXY` | Optional | Provided by the runtime when Bilibili / Xiaohongshu / Xueqiu access is restricted; read by `yt-dlp` and the scripts |
 | `HF_ENDPOINT` / `HF_HOME` | Optional | Model mirror and cache directory, set by the user (no mirror built in); cached models load offline |
@@ -242,7 +242,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 ├── SKILL.md                     # skill definition and workflow (name: content-digest)
 ├── README.md / README_EN.md     # Chinese / English docs
 ├── LICENSE                      # MIT
-├── config.example.env           # config template (copy to config.env to activate; all may stay empty)
+├── config.example.env           # config template (first setup_check.py run creates config.env with the interpreter path; copy to edit the rest)
 ├── requirements-whisper.txt     # local transcription dependencies (faster-whisper==1.2.1)
 ├── references/
 │   ├── note_template.md         # knowledge-note writing spec: templates / classification / length caps / acceptance
@@ -252,7 +252,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── work_framework.md        # 16-dimension framework for works
 │   └── work_guides.md           # genre context, source sampling / film transfer, evidence & originality boundaries
 ├── scripts/
-│   ├── setup_check.py           # dependency and capability check
+│   ├── setup_check.py           # dependency and capability check (first run detects the interpreter and writes config.env)
 │   ├── download.py              # subtitles / audio / video (yt-dlp for Bilibili videos) + post dispatch (Bilibili / Xiaohongshu / Xueqiu)
 │   ├── xhs_note.py              # Xiaohongshu notes: post text + images / video metadata + direct media download (stdlib only)
 │   ├── bili_note.py             # Bilibili posts: column / image-text post text, metadata, images (stdlib only)
@@ -277,7 +277,7 @@ How this repository stays portable:
 
 - **Unified naming**: `name: content-digest`, `CONTENT_DIGEST_*`, default dir `.content-digest/`, and the install dir name all match (repo: `content-digest-skill`)
 - **Relative paths only**: scripts and docs reference `scripts/...` / `references/...` relative to the skill directory, with no agent-specific placeholders
-- **Local transcription launcher**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` (real env var or `config.env`) → current interpreter → `python3` / `python` on `PATH`
+- **Local transcription launcher**: `run_local.py` probes `CONTENT_DIGEST_PYTHON` (real env var or `config.env`) → current interpreter → `python3` / `python` on `PATH` → common venv directories (`~/venvs/*` etc.); the first `setup_check.py` run writes the detected interpreter path to `config.env` automatically
 - **Minimal dependencies**: Bilibili post, Xiaohongshu, and Xueqiu scraping plus Bilibili link expansion use only the standard library (`urllib` parses `__INITIAL_STATE__` / `SNOWMAN_STATUS`, calls APIs, downloads images); frame-diff MAE is pure Python, no numpy
 - **Environment decides**: `ffmpeg` location, model mirrors, and proxies come only from standard env vars (`CONTENT_DIGEST_FFMPEG_DIR` / `HF_ENDPOINT` / `HF_HOME` / `HTTPS_PROXY`)
 
