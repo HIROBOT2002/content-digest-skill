@@ -565,6 +565,8 @@ def test_config_init():
 
 def test_note_template():
     skill_text = (ROOT / "SKILL.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    readme_en = (ROOT / "README_EN.md").read_text(encoding="utf-8")
     tpl_path = ROOT / "references" / "note_template.md"
     tpl_text = tpl_path.read_text(encoding="utf-8") if tpl_path.is_file() else ""
     prompt_path = ROOT / "references" / "prompt_templates.md"
@@ -705,23 +707,32 @@ def test_note_template():
         and "仅仅并列的项目用 A，不画成层级" in tpl_text
     )
 
-    # 6) 笔记聚合（N:1）：规则、模板落位与 SKILL / prompt_templates 入口
+    # 6) 笔记聚合（N:1）与增量更新：规则、模板落位与 SKILL / prompt_templates 入口
     n1_rules = [
-        "## 五、笔记聚合（N:1）",
+        "## 五、笔记聚合（N:1）与增量更新",
         "输出**仅一篇**符合本规范的笔记",
-        "**少压缩原则**：只做去重、同主题归并、条目化与格式整理；**保留**每份来源的全部独立知识点",
+        "**是否压缩按情况判断**：先看用户要求",
+        "**保留为主**（默认）",
+        "**压缩**（仅在用户要求精简、或来源高度重叠且篇幅明显冗余时）",
+        "**标题与文件名**",
+        "AI 按内容主题自行起名 `XX`",
+        "保存为 `./XX.md`",
         "**来源**：逐份列出来源",
         "**覆盖核对（N:1 必写，普通 / K 类都写）**：逐份来源写 `来源 NN：原文 M 个单元，已覆盖 C 个`",
-        "**冲突**：来源之间说法不一致时并列保留并标来源编号",
-        "普通笔记不套用视频 / 图数四档字数上限",
-        "**笔记聚合（N:1）**：只输出一篇；按来源逐份列出来源",
+        "**增量更新规则**",
+        "**笔记聚合（N:1）与增量更新**：只输出一篇；按来源逐份列出来源",
+        "保留型不套四档上限、压缩型按档位",
     ]
     n1_ok = (
         all(r in tpl_text for r in n1_rules)
-        and "## 已有笔记聚合（N:1）" in skill_text
-        and "ingest_notes.py" in skill_text and "少做知识压缩" in skill_text
-        and "## 笔记聚合（N:1）" in prompt_text
-        and "笔记聚合（N:1）" in skill_text
+        and "## 已有笔记聚合（N:1）与增量更新" in skill_text
+        and "ingest_notes.py" in skill_text and "--base" in skill_text
+        and "按情况决定是否压缩" in skill_text and "少做知识压缩" not in skill_text
+        and "## 笔记聚合（N:1）与增量更新" in prompt_text
+        and "增量更新" in prompt_text and "由 AI 按主题自行起名 `XX`" in prompt_text
+        and "笔记聚合（N:1）与增量更新" in skill_text
+        and "少做知识压缩" not in tpl_text and "少做知识压缩" not in prompt_text
+        and "少做知识压缩" not in readme and "少做知识压缩" not in readme_en
     )
 
     ok = single_source and ordinary_ok and k_ok and shared_ok and mermaid_ok and n1_ok
@@ -2041,6 +2052,58 @@ def test_ingest_notes():
         )
         check("ingest_notes 输出 sources.md 分段与 sources.json 清单；不支持的格式 / 旧版 .doc 给出明确错误并退出 1",
               combined_ok and bad_ok, "combined={0} bad={1}".format(combined_ok, bad_ok))
+
+        # 增量更新：--base 成熟笔记 + 新笔记；底稿 [现有笔记]，新来源编号接续成熟笔记最大编号
+        base_note = tmp / "mature.md"
+        base_note.write_text(
+            "# 机器学习面试题精讲\n\n**来源**：[01] a.md；[02] b.md\n"
+            "**覆盖核对**：来源 01：原文 2 个单元，已覆盖 2 个；来源 02：原文 1 个单元，已覆盖 1 个；"
+            "合计 3/3；缺项及原因：无\n",
+            encoding="utf-8")
+        new_note = tmp / "new.md"
+        new_note.write_text("# 新增笔记\n\n- 要点 C\n- 要点 D\n", encoding="utf-8")
+        inc_dir = tmp / "work_inc"
+        proc_inc = run([sys.executable, SCRIPTS / "ingest_notes.py",
+                        "--inputs", new_note, "--base", base_note, "--output-dir", inc_dir])
+        try:
+            inc = parse_json_stdout(proc_inc.stdout)
+        except ValueError:
+            inc = {}
+        inc_combined = Path(inc.get("combined_file") or "").read_text(encoding="utf-8") \
+            if inc.get("combined_file") and Path(inc.get("combined_file")).is_file() else ""
+        inc_base = inc.get("base") or {}
+        inc_source = (inc.get("sources") or [{}])[0]
+        inc_ok = (
+            proc_inc.returncode == 0 and inc.get("success") is True
+            and inc.get("mode") == "incremental"
+            and inc_base.get("path") == str(base_note)
+            and inc_base.get("title") == "机器学习面试题精讲"
+            and inc_base.get("source_offset") == 2
+            and inc_base.get("next_source_index") == 3
+            and Path(inc_base.get("text_file") or "").is_file()
+            and inc_source.get("index") == 3
+            and inc.get("count") == 1 and inc.get("ok_count") == 1
+            and inc_combined.startswith("# 输入来源合并稿（增量更新：")
+            and "# [现有笔记] 机器学习面试题精讲" in inc_combined
+            and "# [来源 03]" in inc_combined
+            and "要点 C" in inc_combined
+            and base_note.read_text(encoding="utf-8").startswith("# 机器学习面试题精讲")
+        )
+        proc_inc_bad = run([sys.executable, SCRIPTS / "ingest_notes.py",
+                            "--inputs", new_note, "--base", tmp / "no_such_base.md",
+                            "--output-dir", tmp / "work_inc_bad"])
+        try:
+            inc_bad = parse_json_stdout(proc_inc_bad.stdout)
+        except ValueError:
+            inc_bad = {}
+        inc_bad_ok = (
+            proc_inc_bad.returncode == 1 and inc_bad.get("success") is False
+            and inc_bad.get("mode") == "incremental"
+            and "成熟笔记" in str(inc_bad.get("error"))
+            and "不存在" in str((inc_bad.get("base") or {}).get("error"))
+        )
+        check("ingest_notes 增量更新（--base）：[现有笔记] 底稿、新来源编号顺延、manifest 字段；缺 base 明确报错",
+              inc_ok and inc_bad_ok, "inc={0} bad={1}".format(inc_ok, inc_bad_ok))
 
 
 def test_transcribe_batch_and_thread_cap():

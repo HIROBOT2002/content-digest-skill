@@ -15,7 +15,7 @@
 - **B站**：视频、专栏 / 图文动态（`read/cv…`、`opus/…`）；UP 主投稿 / 合集 / 系列 / 总览等聚合链接先展开为视频列表（可按发布时间排序、按数量截取），再并发抓取。
 - **小红书**：图文笔记抓正文、作者、发布日期、标签与全部图片（按原顺序）；视频笔记抓正文与封面，并可直接下载视频 / 音频（音频转写、抽帧）。
 - **雪球**：图文帖抓标题、正文（HTML 转纯文本）、作者、发布日期与全部图片（按原顺序）。
-- **本地笔记（N:1 聚合）**：一份或一批 markdown / txt / html / docx / pdf 文件（旧版 .doc 需先转换），用 `scripts/ingest_notes.py` 抽取后合并为一篇知识笔记，少做知识压缩。
+- **本地笔记（N:1 聚合 / 增量更新）**：一份或一批 markdown / txt / html / docx / pdf 文件（旧版 .doc 需先转换），用 `scripts/ingest_notes.py` 抽取后合并为一篇由 AI 自行起名的知识笔记（`./XX.md`，按情况决定是否压缩）；也可用 `--base` 把新笔记增量并入一篇成熟知识笔记。
 - **内容作品（作品灵感笔记）**：小说 / 电影 / 剧集 / 动画 / 漫画；给作品名、原始素材（正文 / 字幕 / 章节等）或公开资料，按 D00–D15 十六维拆解并提炼可迁移的创作写法（不依赖抓取脚本）。
 - 其他平台不支持。
 
@@ -65,7 +65,7 @@
 
 **Mermaid 插图（可选）**：只在关系清晰、确实更易看懂时画，每节最多 1 张；没有明确关系就不画，也不留占位。
 
-**笔记聚合（N:1）**：一份或一批本地笔记（md / txt / html / docx / pdf）用 `scripts/ingest_notes.py` 抽取后合并为一篇笔记；少做知识压缩，不删知识点，规则见 `references/note_template.md`「笔记聚合（N:1）」。
+**笔记聚合（N:1）与增量更新**：一份或一批本地笔记（md / txt / html / docx / pdf）用 `scripts/ingest_notes.py` 抽取后合并为一篇由 AI 自行起名的知识笔记（`./XX.md`）；是否压缩按用户要求、来源重叠度与篇幅决定（保留为主时不删关键知识点，压缩时只删铺垫、重复表述与次要例子）；也可加 `--base <成熟笔记>` 把新笔记增量并入成熟知识笔记（保留原结构，来源编号顺延）。规则见 `references/note_template.md`「笔记聚合（N:1）与增量更新」。
 
 **作品灵感笔记（D00–D15）**：小说 / 电影 / 剧集 / 动画 / 漫画走 [`references/work_note_template.md`](references/work_note_template.md)：默认只交付一篇 `# 《作品名》-作者/导演` + 十六节（D00 元信息、D01 卖点承诺、D02 世界观、D03 主题、D04 人物弧线、D05 关系与反派、D06 主线结构、D07 开篇、D08 连载引擎、D09 节奏爽点、D10 冲突悬念、D11 情绪期待、D12 视角文笔、D13 章节技术、D14 数据反馈、D15 套路迁移）+ 来源与边界；不做剧情复述，正文不标章节号 / 时间码，不套知识笔记字数上限。默认只交付这一篇，不另产结构化报告、知识卡、评分、JSON 知识包或迁移单。
 
@@ -145,7 +145,7 @@ pip install -U yt-dlp
 |---|---|---|
 | Cookies（B站 / 小红书 / 雪球） | 仅登录 / 受限内容需要 | B站：`--cookies-from-browser <browser>` 或 `--cookies <path>`（`expand_links.py` 与 B站图文也支持 `--cookie "SESSDATA=..."`；`login_check.py` 支持 `--login` 扫码导出或导入扩展 cookies.txt / JSON，并校验登录态、实测投稿列表接口）；小红书：`--cookie "a1=...; web_session=..."` 或 `--cookies <cookies.txt>`；雪球：`--cookie "xq_a_token=..."` 或 `--cookies <cookies.txt>`（公开帖通常不需要）。属敏感凭据，勿提交（`.gitignore` 已忽略 `assets/cookies/`） |
 | 工具映射 | 目标 agent 适配 | 「查看关键帧 / 读图 / 展示文件」由目标 agent 的文件读取、多模态读图与输出能力完成；读不了图时明确说明 |
-| 工作区写权限 | 目标环境允许 | 临时文件写 `.content-digest/<内容ID>/`，笔记写 `./<UP 主或作者>/<yyyymmdd>-<标题简述>.md`（均相对当前工作目录） |
+| 工作区写权限 | 目标环境允许 | 临时文件写 `.content-digest/<内容ID>/`，笔记写 `./<UP 主或作者>/<yyyymmdd>-<标题简述>.md`，本地笔记 N:1 写 `./XX.md`（`XX` 由 AI 自行起名；均相对当前工作目录） |
 
 文档以 `python` 为例（只有 `python3` 的环境自行替换）；frontmatter 仅保留 `name` / `description`，目标 agent 可自行追加字段。
 
@@ -228,11 +228,14 @@ python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" 
 python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
-### E. 本地笔记聚合（N:1）
+### E. 本地笔记聚合（N:1）与增量更新
 
 ```bash
-# 抽取一份或一批笔记（文件或目录均可）→ sources.md / sources.json，再按 note_template 写成一篇笔记
+# 新建聚合：抽取一份或一批笔记（文件或目录均可）→ sources.md / sources.json，再按 note_template 写成一篇由 AI 自行起名的新笔记（./XX.md）
 python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx" --output-dir ".content-digest/notes-legacy"
+
+# 增量更新：把新笔记并入一篇成熟知识笔记（sources.md 以 [现有笔记] 为底稿，新来源编号顺延）→ 按 note_template 写回成熟笔记
+python scripts/ingest_notes.py --inputs "notes/new.md" --base "知识库/成熟笔记.md" --output-dir ".content-digest/notes-update"
 ```
 
 ## 目录结构
@@ -260,7 +263,7 @@ content-digest/                  # 仓库 content-digest-skill 根目录 = 技�
 │   ├── expand_links.py          # B站 UP 主 / 合集 / 系列链接 → 视频链接列表（纯标准库）
 │   ├── batch_prepare.py         # 批量并发准备：抓字幕 / 提取文本 / 下载音频 → transcribe_jobs
 │   ├── login_check.py           # B站 cookies 导入 / 登录态校验 / 投稿列表接口实测
-│   ├── ingest_notes.py          # 本地笔记聚合：md / txt / html / docx / pdf → sources.md（N:1）
+│   ├── ingest_notes.py          # 本地笔记聚合 / 增量更新：md / txt / html / docx / pdf → sources.md（N:1，--base 并入成熟笔记）
 │   ├── extract_subtitles.py     # 字幕（SRT/VTT/JSON）→ 带时间戳文本 + 覆盖率
 │   ├── transcribe.py            # 本地 Whisper 转写（批推理 + 共享模型多线程并发）
 │   ├── run_local.py             # 跨平台本地转写启动器

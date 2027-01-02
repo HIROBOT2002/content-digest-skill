@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把一份或一批已有笔记文件抽取成「N:1 笔记聚合」的输入稿。
+"""把一份或一批已有笔记文件抽取成「N:1 笔记聚合 / 增量更新」的输入稿。
 
 支持格式：
   markdown（.md / .markdown / .mdown / .mkd）、纯文本（.txt / .text）、
@@ -7,15 +7,21 @@
   PDF（.pdf；用 pdftotext 或 pypdf / PyPDF2 / PyMuPDF / pdfplumber / pdfminer 之一抽取文本层）。
 
 用法：
+  # 新建聚合：把一份或一批笔记合并成一篇新知识笔记
   python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx" \
       --output-dir ".content-digest/notes-abc12345"
+  # 增量更新：把新笔记并入一篇成熟知识笔记（新来源编号接续成熟笔记已有最大编号）
+  python scripts/ingest_notes.py --inputs "notes/new.md" --base "知识库/成熟笔记.md" \
+      --output-dir ".content-digest/notes-update"
 
 输出（stdout JSON，全部为 utf-8）：
   {
-    "success": true,
+    "success": true, "mode": "aggregate" | "incremental",
     "work_dir": "...", "combined_file": "...sources.md", "manifest_file": "...sources.json",
     "count": 3, "ok_count": 3, "error_count": 0, "total_chars": 12345,
     "formats": {"markdown": 1, "pdf": 1, "docx": 1},
+    "base": null | {"path": "...", "title": "...", "char_count": 123, "text_file": "...",
+                    "source_offset": 2, "next_source_index": 3},
     "sources": [{"index": 1, "input": "...", "name": "a.md", "format": "markdown",
                  "title": "...", "author": "...", "published": "...", "url": "...",
                  "pages": null, "char_count": 123, "extractor": "markdown",
@@ -24,9 +30,11 @@
   }
 
 工作目录内写出：
-  sources.md        每一份来源以 `# [来源 NN] ...` 分段，供写作阶段通读
+  sources.md        每份来源以 `# [来源 NN] ...` 分段，供写作阶段通读；
+                    增量更新时以 `# [现有笔记] ...` 为成熟笔记底稿，新来源编号接续其已有最大编号
   sources.json      来源清单与元信息（与 stdout 相同）
-  sources/NN_*.md   每份来源单独抽取出的文本
+  sources/NN_*.md   每份新增来源单独抽取出的文本
+  base.md           增量更新时成熟笔记抽取出的文本
 """
 
 import argparse
@@ -514,21 +522,99 @@ def extract_source(path):
 
 # --------------------------------------------------------------------------- 聚合输入稿
 
-def _default_work_dir(paths, inputs):
+def _default_work_dir(paths, inputs, base=None):
     basis = "|".join(str(p) for p in paths) or "|".join(str(x) for x in inputs)
+    if base:
+        basis = str(base) + "|" + basis
     digest = hashlib.sha1(basis.encode("utf-8", "replace")).hexdigest()[:8]
     return Path(DEFAULT_WORK_ROOT) / ("notes-" + digest)
 
 
-def ingest(inputs, output_dir=None):
-    """抽取全部输入并写出 sources.md / sources.json / sources/*.md，返回 JSON 可序列化 payload。"""
+def detect_source_offset(base_text):
+    """成熟笔记里已有的最大来源编号（`来源 NN` 或行首 `[NN]`）；解析不到返回 0。"""
+    numbers = []
+    for match in re.finditer(r"来源\s*0*(\d{1,2})(?!\d)", base_text or ""):
+        numbers.append(int(match.group(1)))
+    for match in re.finditer(r"^\s*\[(\d{1,2})\]", base_text or "", re.MULTILINE):
+        numbers.append(int(match.group(1)))
+    return max(numbers) if numbers else 0
+
+
+def _extract_base(base):
+    """抽取成熟笔记（--base），返回 (base_info, base_section, offset)；失败抛 ExtractError。"""
+    base_path = Path(base).expanduser()
+    if not base_path.is_file():
+        raise ExtractError("成熟笔记不存在：{0}".format(base_path))
+    result = extract_source(base_path)
+    text = result.get("text") or ""
+    if not text.strip():
+        raise ExtractError("成熟笔记未抽取到任何文本")
+    title = result.get("title") or base_path.stem
+    offset = detect_source_offset(text)
+    info = {
+        "path": str(base_path), "name": base_path.name,
+        "format": SUPPORTED_SUFFIXES.get(base_path.suffix.lower(), "unknown"),
+        "title": title, "author": result.get("author") or "",
+        "published": result.get("published") or "", "url": result.get("url") or "",
+        "char_count": len(text), "pages": result.get("pages"),
+        "extractor": result.get("extractor") or "",
+        "source_offset": offset, "next_source_index": offset + 1,
+        "text_file": None,
+    }
+    return info, title, text
+
+
+def ingest(inputs, output_dir=None, base=None):
+    """抽取全部输入并写出 sources.md / sources.json / sources/*.md，返回 JSON 可序列化 payload。
+
+    base 不为空时进入增量更新模式：先抽取成熟笔记作为 `# [现有笔记]` 底稿，
+    新增来源编号从成熟笔记已有最大编号 + 1 起顺延。
+    """
     paths, warnings = collect_inputs(inputs)
-    work_dir = Path(output_dir) if output_dir else _default_work_dir(paths, inputs)
+    work_dir = Path(output_dir) if output_dir else _default_work_dir(paths, inputs, base=base)
     work_dir.mkdir(parents=True, exist_ok=True)
     sources_dir = work_dir / "sources"
     if sources_dir.exists():
         shutil.rmtree(sources_dir)
     sources_dir.mkdir(parents=True, exist_ok=True)
+
+    base_info = None
+    base_section = None
+    base_error = ""
+    start_index = 1
+    if base:
+        try:
+            base_info, base_title, base_text = _extract_base(base)
+        except ExtractError as exc:
+            base_error = str(exc)
+        else:
+            base_text_file = work_dir / "base.md"
+            base_text_file.write_text(base_text + "\n", encoding="utf-8", newline="\n")
+            base_info["text_file"] = str(base_text_file)
+            start_index = base_info["next_source_index"]
+            base_section = "\n".join([
+                "# [现有笔记] {0}".format(base_title),
+                "- 文件：{0} · 字符：{1} · 路径：{2}".format(
+                    base_info["name"], base_info["char_count"], base_info["path"]),
+                "",
+                base_text,
+            ])
+
+    if base_error:
+        manifest_file = work_dir / "sources.json"
+        payload = {
+            "success": False, "mode": "incremental",
+            "work_dir": str(work_dir), "combined_file": None,
+            "manifest_file": str(manifest_file),
+            "count": len(paths), "ok_count": 0, "error_count": len(paths),
+            "total_chars": 0, "formats": {},
+            "base": {"path": str(Path(base).expanduser()), "error": base_error},
+            "sources": [], "warnings": [base_error],
+            "error": "成熟笔记（--base）抽取失败：" + base_error,
+            "hint": "确认 --base 指向可读取的知识笔记文件（md / txt / html / docx / pdf 等）",
+        }
+        manifest_file.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8", newline="\n")
+        return payload
 
     entries = []
     combined_parts = []
@@ -537,7 +623,8 @@ def ingest(inputs, output_dir=None):
     total_chars = 0
     ok_count = 0
 
-    for index, path in enumerate(paths, 1):
+    for source_number, path in enumerate(paths, start_index):
+        index = source_number
         entry = {
             "index": index, "input": str(path), "name": path.name, "format": "",
             "title": "", "author": "", "published": "", "url": "", "pages": None,
@@ -633,14 +720,24 @@ def ingest(inputs, output_dir=None):
     combined_file = work_dir / "sources.md"
     manifest_file = work_dir / "sources.json"
     if paths:
-        combined_text = ("# 输入来源合并稿（共 {0} 份，成功抽取 {1} 份）\n\n"
-                         "> 由 scripts/ingest_notes.py 生成；每个来源以 `# [来源 NN] ...` 分段，"
-                         "供 N:1 笔记聚合使用。\n\n").format(len(paths), ok_count)
-        combined_text += "\n\n---\n\n".join(combined_parts) + "\n"
+        if base_info:
+            combined_text = (
+                "# 输入来源合并稿（增量更新：现有笔记 1 份 + 新增来源 {0} 份，新增成功抽取 {1} 份）\n\n"
+                "> 由 scripts/ingest_notes.py 生成；`# [现有笔记]` 为待更新的成熟笔记底稿（原有来源最大编号 {2}），"
+                "新增来源以 `# [来源 NN]` 分段并从 {3:02d} 起接续编号，供 N:1 增量更新使用。\n\n"
+            ).format(len(paths), ok_count, base_info["source_offset"], start_index)
+            parts = [base_section] + combined_parts
+        else:
+            combined_text = ("# 输入来源合并稿（共 {0} 份，成功抽取 {1} 份）\n\n"
+                             "> 由 scripts/ingest_notes.py 生成；每个来源以 `# [来源 NN] ...` 分段，"
+                             "供 N:1 笔记聚合使用。\n\n").format(len(paths), ok_count)
+            parts = combined_parts
+        combined_text += "\n\n---\n\n".join(parts) + "\n"
         combined_file.write_text(combined_text, encoding="utf-8", newline="\n")
 
     payload = {
         "success": success,
+        "mode": "incremental" if base else "aggregate",
         "work_dir": str(work_dir),
         "combined_file": str(combined_file) if paths else None,
         "manifest_file": str(manifest_file),
@@ -649,6 +746,7 @@ def ingest(inputs, output_dir=None):
         "error_count": len(paths) - ok_count,
         "total_chars": total_chars,
         "formats": formats,
+        "base": base_info,
         "sources": entries,
         "warnings": warnings,
     }
@@ -661,12 +759,14 @@ def ingest(inputs, output_dir=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="把一份或一批已有笔记（md / txt / html / docx / pdf 等）抽取为 N:1 笔记聚合的输入稿")
+        description="把一份或一批已有笔记（md / txt / html / docx / pdf 等）抽取为 N:1 笔记聚合 / 增量更新的输入稿")
     parser.add_argument("--inputs", nargs="+", required=True,
-                        help="一个或多个笔记文件，或包含笔记文件的目录（可混用）")
+                        help="一个或多个新增笔记文件，或包含笔记文件的目录（可混用）")
+    parser.add_argument("--base",
+                        help="成熟知识笔记路径（增量更新：把 --inputs 的新笔记并入该笔记；新来源编号接续其已有最大编号）")
     parser.add_argument("--output-dir", help="工作目录（默认 .content-digest/notes-<输入指纹前 8 位>）")
     args = parser.parse_args(argv)
-    payload = ingest(args.inputs, args.output_dir)
+    payload = ingest(args.inputs, args.output_dir, base=args.base)
     emit(payload)
     return 0 if payload.get("success") else 1
 

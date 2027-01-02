@@ -15,7 +15,7 @@ Two tracks: turn Bilibili videos / posts, Xiaohongshu posts / videos, and Xueqiu
 - **Bilibili**: videos and columns / image-text posts (`read/cv…`, `opus/…`); uploader / collection / series / overview links are first expanded into a video list (sortable by publish time, sliceable by count), then fetched concurrently.
 - **Xiaohongshu**: text-and-image posts fetch body text, author, publish date, tags, and all images in original order; video posts fetch text and cover, and can download video / audio directly (audio transcription, key frames).
 - **Xueqiu**: image-text posts fetch title, body (HTML converted to plain text), author, publish date, and all images in original order.
-- **Local notes (N:1 merge)**: one or more markdown / txt / html / docx / pdf files (legacy .doc must be converted first) are extracted with `scripts/ingest_notes.py` and merged into a single knowledge note with minimal knowledge compression.
+- **Local notes (N:1 merge / incremental update)**: one or more markdown / txt / html / docx / pdf files (legacy .doc must be converted first) are extracted with `scripts/ingest_notes.py` and merged into a single knowledge note named by the AI (`./XX.md`), compressing only when appropriate; `--base` merges new notes incrementally into a mature knowledge note.
 - **Content works (work-inspiration notes)**: novels / films / series / animation / comics; given a title, source material (text / subtitles / chapters, etc.) or public sources, break them down along D00–D15 and extract transferable craft (no scraping scripts needed).
 - Other platforms are not supported.
 
@@ -65,7 +65,7 @@ The full writing spec for **knowledge notes** (ordinary / K-type templates, clas
 
 **Mermaid diagrams (optional)**: draw only when a clear relationship is genuinely easier to grasp, at most one per section; when no clear relationship exists, draw nothing and leave no placeholder.
 
-**Note aggregation (N:1)**: one or more local notes (md / txt / html / docx / pdf) are extracted with `scripts/ingest_notes.py` and merged into one note with minimal knowledge compression; rules are in `references/note_template.md`「笔记聚合（N:1）」.
+**Note aggregation (N:1) and incremental update**: one or more local notes (md / txt / html / docx / pdf) are extracted with `scripts/ingest_notes.py` and merged into a single knowledge note named by the AI (`./XX.md`); whether to compress depends on user request, source overlap and length (keep-first drops nothing essential; compressed mode only drops filler, repetition and minor examples); `--base <mature note>` merges new notes incrementally into a mature knowledge note (original structure kept, source numbers continue). Rules are in `references/note_template.md`「笔记聚合（N:1）与增量更新」.
 
 **Work-inspiration notes (D00–D15)**: novels / films / series / animation / comics follow [`references/work_note_template.md`](references/work_note_template.md): by default a single `# 《Work Title》-Author/Director` plus sixteen sections (D00 meta, D01 promise, D02 world, D03 theme, D04 character arc, D05 relations & antagonists, D06 plot structure, D07 opening, D08 serial engine, D09 pacing & payoffs, D10 conflict & suspense, D11 emotion & expectation, D12 narration & style, D13 chapter craft, D14 reception data, D15 trope transfer) + source & boundaries; no plot recap, no chapter numbers / timecodes in the body, and knowledge-note length caps do not apply. Only this single note is delivered; no separate structured report, cards, scoring, JSON pack, or migration sheet.
 
@@ -145,7 +145,7 @@ This project ships no private configuration; see `config.example.env` for the co
 |---|---|---|
 | Cookies (Bilibili / Xiaohongshu / Xueqiu) | Only for login-gated / restricted content | Bilibili: `--cookies-from-browser <browser>` or `--cookies <path>` (`expand_links.py` and Bilibili posts also accept `--cookie "SESSDATA=..."`; `login_check.py` supports `--login` QR export or importing extension-exported cookies.txt / JSON, verifies login, and probes the uploader-list API); Xiaohongshu: `--cookie "a1=...; web_session=..."` or `--cookies <cookies.txt>`; Xueqiu: `--cookie "xq_a_token=..."` or `--cookies <cookies.txt>` (usually not needed for public posts). Sensitive credentials — never commit them (`.gitignore` ignores `assets/cookies/`) |
 | Tool mapping | Target-agent adaptation | Viewing key frames / reading images / presenting files use the agent's file-reading, multimodal, and output capabilities; state clearly when images cannot be read |
-| Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md` (both relative to the current working directory) |
+| Workspace write access | Allowed by target environment | Temp files go to `.content-digest/<content-id>/`; notes go to `./<creator>/<yyyymmdd>-<short-title>.md`, and local-note N:1 results go to `./XX.md` (`XX` named by the AI; both relative to the current working directory) |
 
 Docs use `python` (substitute `python3` if needed); frontmatter keeps only `name` / `description`; agents may add extra fields.
 
@@ -228,11 +228,14 @@ python scripts/download.py --url "https://www.xiaohongshu.com/explore/xxxxxxxx" 
 python scripts/note_path.py --info-json ".content-digest/BVxxxx/BVxxxx_p1.info.json" --base-dir .
 ```
 
-### E. Local note aggregation (N:1)
+### E. Local note aggregation (N:1) and incremental update
 
 ```bash
-# Extract one or more notes (files or directories) → sources.md / sources.json, then write one note per note_template
+# New aggregation: extract one or more notes (files or directories) → sources.md / sources.json, then write one AI-named note (./XX.md) per note_template
 python scripts/ingest_notes.py --inputs "notes/a.md" "notes/b.pdf" "notes/c.docx" --output-dir ".content-digest/notes-legacy"
+
+# Incremental update: merge new notes into a mature knowledge note (sources.md starts with [现有笔记]; new source numbers continue) → write back per note_template
+python scripts/ingest_notes.py --inputs "notes/new.md" --base "knowledge-base/mature-note.md" --output-dir ".content-digest/notes-update"
 ```
 
 ## Repository layout
@@ -260,7 +263,7 @@ content-digest/                  # repo content-digest-skill root = skill direct
 │   ├── expand_links.py          # Bilibili uploader / collection / series link → video list (stdlib only)
 │   ├── batch_prepare.py         # concurrent batch prep: subtitles / text / audio → transcribe_jobs
 │   ├── login_check.py           # Bilibili cookies import / login check / uploader-list API probe
-│   ├── ingest_notes.py          # local note aggregation: md / txt / html / docx / pdf → sources.md (N:1)
+│   ├── ingest_notes.py          # local note aggregation / incremental update: md / txt / html / docx / pdf → sources.md (N:1, --base merges into a mature note)
 │   ├── extract_subtitles.py     # subtitles (SRT/VTT/JSON) → timestamped text + coverage
 │   ├── transcribe.py            # local Whisper transcription (batched inference + shared-model job threads)
 │   ├── run_local.py             # cross-platform local transcription launcher
